@@ -8,7 +8,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
-/** 스프링 컨텍스트 테스트에서 실제 네트워크 대신 쓰는 가짜 DNS · HTTP · TLS. @Import로 붙인다 */
+/** 스프링 컨텍스트 테스트에서 실제 네트워크 대신 쓰는 가짜 DNS · HTTP · TLS · 메일. @Import로 붙인다 */
 @TestConfiguration
 public class FakeNetwork {
 
@@ -22,6 +22,13 @@ public class FakeNetwork {
     @Primary
     public FakeHttpProbe fakeProbe() {
         return new FakeHttpProbe();
+    }
+
+    /** 재설정 메일은 보내지 않고 모아 두기만 한다 */
+    @Bean
+    @Primary
+    public FakePasswordResetMailer fakeMailer() {
+        return new FakePasswordResetMailer();
     }
 
     @Bean

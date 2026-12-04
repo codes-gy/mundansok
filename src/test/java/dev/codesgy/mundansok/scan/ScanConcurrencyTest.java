@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.codesgy.mundansok.common.ApiException;
 import dev.codesgy.mundansok.support.FakeNetwork;
+import dev.codesgy.mundansok.support.Members;
 import dev.codesgy.mundansok.support.TestRows;
 import java.util.ArrayList;
 import java.util.List;
@@ -33,7 +34,8 @@ class ScanConcurrencyTest {
 
     @RepeatedTest(3)
     void 동시에_요청해도_점검은_하나만_만든다() throws Exception {
-        Long domainId = TestRows.verifiedDomain(jdbc, "race-" + System.nanoTime() + ".example.com");
+        Long memberId = Members.create(jdbc, "race-" + System.nanoTime() + "@example.com");
+        Long domainId = TestRows.verifiedDomain(jdbc, "race-" + System.nanoTime() + ".example.com", memberId);
 
         CountDownLatch ready = new CountDownLatch(THREADS);
         CountDownLatch start = new CountDownLatch(1);
@@ -45,7 +47,7 @@ class ScanConcurrencyTest {
                     ready.countDown();
                     start.await();
                     try {
-                        scans.request(domainId);
+                        scans.request(domainId, memberId);
                         return "ACCEPTED";
                     } catch (ApiException e) {
                         return e.code();

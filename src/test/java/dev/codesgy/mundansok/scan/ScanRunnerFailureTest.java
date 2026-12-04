@@ -42,7 +42,7 @@ class ScanRunnerFailureTest {
 
     @Test
     void 결과_저장에_실패하면_FAILED로_끝낸다() {
-        Long domainId = TestRows.verifiedDomain(jdbc, "savefail.example.com");
+        Long domainId = TestRows.domain(jdbc, "savefail.example.com");
         Long scanId = TestRows.scan(jdbc, domainId, "QUEUED", Instant.now());
 
         Check check = new Check() {

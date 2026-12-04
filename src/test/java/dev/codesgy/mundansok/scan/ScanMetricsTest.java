@@ -1,6 +1,7 @@
 package dev.codesgy.mundansok.scan;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -82,7 +83,7 @@ class ScanMetricsTest {
 
     @Test
     void 점검마다_check와_outcome_태그로_시간을_잰다() {
-        Long domainId = TestRows.verifiedDomain(jdbc, "metrics.example.com");
+        Long domainId = TestRows.domain(jdbc, "metrics.example.com");
         Long scanId = TestRows.scan(jdbc, domainId, "QUEUED", Instant.now());
         double brokenFailed = count("broken", "failed");
         double tlsOk = count("tls", "ok");
@@ -100,7 +101,7 @@ class ScanMetricsTest {
 
     @Test
     void prometheus로_점검_지표와_점검_풀_지표를_내보낸다() throws Exception {
-        Long domainId = TestRows.verifiedDomain(jdbc, "scrape.example.com");
+        Long domainId = TestRows.domain(jdbc, "scrape.example.com");
         runner.run(TestRows.scan(jdbc, domainId, "QUEUED", Instant.now()), "scrape.example.com");
 
         String body = mvc.perform(get("/actuator/prometheus"))
@@ -121,6 +122,15 @@ class ScanMetricsTest {
         mvc.perform(get("/actuator/health")).andExpect(status().isOk());
         mvc.perform(get("/actuator/env")).andExpect(status().isNotFound());
         mvc.perform(get("/actuator/metrics")).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 보안_필터를_붙여도_health와_prometheus는_로그인_없이_열린다() throws Exception {
+        MockMvc secured = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
+        secured.perform(get("/actuator/health")).andExpect(status().isOk());
+        secured.perform(get("/actuator/prometheus")).andExpect(status().isOk());
+        // 노출하지 않은 actuator는 로그인 여부를 따지기 전에 401로 막힌다
+        secured.perform(get("/actuator/env")).andExpect(status().isUnauthorized());
     }
 
     private double count(String check, String outcome) {
