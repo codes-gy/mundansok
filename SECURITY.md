@@ -28,7 +28,8 @@
 - 외부 접근은 세 가지뿐입니다: HTTP(S) `GET`(`JdkHttpProbe`), 443 포트 TLS 연결(`JdkTlsInspector`), DNS 조회(`JndiDnsResolver`).
 - 요청 전에 대상 호스트가 풀리는 **모든 IP**를 검사해 사설 · 루프백 · 링크 로컬 · 와일드카드(0.0.0.0 · ::) · 멀티캐스트 · CGNAT(100.64.0.0/10) · 예약 대역 · IPv6 ULA(fc00::/7)이면 요청하지 않습니다(`AddressGuard`, SSRF 방지).
 - 리다이렉트를 따라가지 않고(`Redirect.NEVER`), 요청마다 5초 제한(`mundansok.scan.http-timeout`), 응답 본문은 앞 2KB만 읽습니다(`BODY_LIMIT = 2048`).
-- 같은 도메인은 10분에 한 번만 점검합니다(`mundansok.scan.cooldown`).
+- 같은 도메인은 10분에 한 번만 점검합니다(`mundansok.scan.cooldown`). 동시에 요청해도 도메인 행 잠금으로 한 번만 통과합니다([ADR 0002](docs/adr/0002-serialize-scan-requests-with-domain-row-lock.md)).
+- 소유 인증은 24시간 동안 유효합니다(`mundansok.domain.verification-ttl`). 지나면 점검을 요청할 때 TXT 레코드를 다시 확인하고, 없으면 점검하지 않습니다([ADR 0003](docs/adr/0003-domain-verification-ttl.md)).
 - 민감 파일은 정해진 경로 목록(`.git`, `.svn`, `.DS_Store`, `.env`, Actuator, `server-status`, `phpinfo.php`, OpenAPI 문서)만 확인하고, **파일 내용은 저장하지 않고** "노출됨"과 근거 요약만 남깁니다.
 - 점검 결과는 점검을 요청할 때 한 번 받은 **조회 토큰**이 있어야 볼 수 있습니다. 서버에는 토큰의 SHA-256만 저장합니다([ADR 0001](docs/adr/0001-scan-result-access-token.md)).
 
@@ -42,10 +43,10 @@
 
 | 한계 | 내용 | 계획 |
 |---|---|---|
-| **DNS 리바인딩** | `AddressGuard`가 IP를 검사한 뒤 HTTP 클라이언트 · TLS 소켓이 **이름을 다시 풀어** 연결합니다. 그 사이에 DNS 응답이 내부 IP로 바뀌면(TTL이 매우 짧은 악성 DNS) 내부망으로 요청이 갈 수 있습니다. 공격자는 먼저 그 도메인의 소유 인증을 통과해야 합니다 | 검사한 IP로 직접 연결하도록 변경([docs/PLAN.md](docs/PLAN.md) §9) |
+| **DNS 리바인딩** | `AddressGuard`가 IP를 검사한 뒤 HTTP 클라이언트 · TLS 소켓이 **이름을 다시 풀어** 연결합니다. 그 사이에 DNS 응답이 내부 IP로 바뀌면(TTL이 매우 짧은 악성 DNS) 내부망으로 요청이 갈 수 있습니다. 공격자는 먼저 그 도메인의 소유 인증을 통과해야 합니다 | 아직 대응 안 함. 검사한 IP로 직접 연결하도록 변경 예정, 단계 미정([docs/PLAN.md](docs/PLAN.md) §9 · [리스크 표](docs/planning/09-risk-ethics.md)) |
 | 인증된 도메인은 누구나 점검 요청 가능 | 로그인이 없고 소유 인증은 사람이 아니라 도메인에 붙습니다. 인증된 도메인 이름을 아는 사람은 새 점검을 요청하고 **그 점검의 결과를 볼 수 있습니다**(10분 쿨다운만 적용) | 회원 · 팀 단위 도메인 관리(FR-12)와 함께 소유자 확인 |
 | 결과 링크 = 열람 권한 | 결과 주소의 `#t=` 뒤 토큰을 가진 사람은 결과를 볼 수 있습니다. 만료 · 폐기 기능이 없습니다 | 미정 |
-| 소유 인증은 한 번뿐 | 인증 뒤 TXT 레코드를 지워도, 도메인 주인이 바뀌어도 인증이 유지됩니다 | 미정 |
+| 소유 인증 유효 기간 안의 변경 | 인증은 24시간 유효합니다. 그 사이에 TXT 레코드를 지우거나 도메인 주인이 바뀌어도 최대 24시간은 점검할 수 있습니다 | 필요하면 `mundansok.domain.verification-ttl`을 줄입니다 |
 | TLS 1.0/1.1 지원 여부 | JDK 클라이언트가 막아 *협상된* 버전만 봅니다 | — |
 | 요청 속도 제한 | 도메인별 쿨다운 외에 IP별 요청 제한(등록 · 인증 API 포함)은 없습니다 | 미정 |
 

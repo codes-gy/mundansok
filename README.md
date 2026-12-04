@@ -1,6 +1,6 @@
 # 문단속 (Mundansok)
 
-> 소유를 인증한 도메인을 **공격 없이** 6가지 항목으로 점검해 점수와 고치는 방법을 알려 주는 외부 노출 점검 서비스 — 백엔드 자동 테스트 82개 통과(2026-12-04 로컬 `./gradlew test`)
+> 소유를 인증한 도메인을 **공격 없이** 6가지 항목으로 점검해 점수와 고치는 방법을 알려 주는 외부 노출 점검 서비스 — 백엔드 자동 테스트 97개 통과(2026-12-05 로컬 `./gradlew test`, H2 · PostgreSQL 17 모두)
 
 회사 도메인을 넣으면, 공격자가 밖에서 먼저 보게 될 약점을 찾아 쉬운 말로 알려 줍니다.
 AI 도구로 공격 정찰이 자동화되면서, 노출된 설정 파일 · 만료된 인증서 · 빠진 보안 헤더 · 위조 가능한 메일 도메인이 빠르게 찾아집니다.
@@ -20,9 +20,13 @@ AI 도구로 공격 정찰이 자동화되면서, 노출된 설정 파일 · 만
 | 점검 결과 id가 순번이라, id만 바꿔 부르면 남의 도메인 약점 목록을 모을 수 있었다 | 점검 요청자에게만 256비트 조회 토큰을 주고 해시만 저장, 조회는 `X-Scan-Token` 헤더 필요 · 틀리면 404 ([ADR 0001](docs/adr/0001-scan-result-access-token.md)) | 토큰 없는 조회 200 → 404 ([문제 해결 기록](docs/troubleshooting/scan-result-enumeration.md)) |
 | 점검 대상이 내부망 주소로 풀리면 서버가 내부망을 대신 찌르는 도구(SSRF)가 될 수 있다 | 요청 전 풀리는 모든 IP를 검사해 사설 · 루프백 · 링크 로컬 · CGNAT · ULA면 요청하지 않음, 리다이렉트 안 따라감 (`net/AddressGuard`) | `AddressGuardTest` · 점검별 테스트. DNS 리바인딩은 남은 한계([SECURITY.md](SECURITY.md)) |
 | 메모리 스레드 풀이라 서버가 재시작되면 점검이 QUEUED · RUNNING으로 영원히 남는다 | 시작할 때 오래된 미완료 점검을 FAILED로 정리, 풀이 가득 차면 503으로 거절하고 기록을 지움 ([운영 · 관측성](#운영--관측성)) | `ScanRecoveryTest` · `ScanRejectionTest` |
+| 같은 도메인에 동시에 점검을 요청하면 모두 10분 쿨다운을 통과해 대상에 점검이 여러 번 나갔다 | 점검 요청 트랜잭션에서 도메인 행을 `SELECT ... FOR UPDATE`로 잠가 한 줄로 세움 ([ADR 0002](docs/adr/0002-serialize-scan-requests-with-domain-row-lock.md)) | 16개 동시 요청에서 점검 6~10개 → 1개 ([문제 해결 기록](docs/troubleshooting/scan-cooldown-race.md)) |
+| 한 번 소유 인증하면 영구히 유효해, TXT를 지우거나 주인이 바뀐 도메인도 계속 점검할 수 있었다 | 인증은 24시간 유효, 지나면 점검 요청 때 TXT를 다시 확인해 갱신 또는 거절 ([ADR 0003](docs/adr/0003-domain-verification-ttl.md)) | 만료 + TXT 없음 202 → 403 `DOMAIN_VERIFICATION_EXPIRED` ([문제 해결 기록](docs/troubleshooting/domain-verification-never-expired.md)) |
+| HTTPS 연결에 실패한 점검이 결과가 비어 화면에 "문제 없음"으로 나왔다 | 연결 실패 시 INFO "…확인하지 못함" 항목을 남기고 화면이 따로 표시 ([ADR 0004](docs/adr/0004-unchecked-as-info-finding.md)) | 빈 결과 → "확인하지 못함" ([문제 해결 기록](docs/troubleshooting/unchecked-shown-as-passed.md)) |
+| 같은 도메인 동시 등록 시 유니크 위반으로 500 · 결과 저장 실패 시 점검이 RUNNING으로 남음 | 유니크 위반이면 기존 행을 다시 읽음 + 409 처리기 / 실행 중 예외면 바로 FAILED | 동시 등록 500 9건 → 0건 ([기록](docs/troubleshooting/domain-register-race-500.md)) · RUNNING → FAILED ([기록](docs/troubleshooting/scan-stuck-running-on-save-failure.md)) |
 
 ## 원칙
-- **내 도메인만** — DNS TXT 레코드로 소유를 인증한 도메인만 점검합니다
+- **내 도메인만** — DNS TXT 레코드로 소유를 인증한 도메인만 점검합니다. 인증은 24시간 유효하고, 지나면 점검할 때 레코드를 다시 확인합니다
 - **공격하지 않고 확인만** — 일반 GET · TLS 연결 · DNS 조회만 합니다
 - **내부망 차단** — 사설 · 루프백 · 링크 로컬 주소로 풀리는 호스트는 요청하지 않습니다
 - **비밀은 저장하지 않음** — 노출 여부와 근거 요약만 남깁니다
@@ -80,14 +84,16 @@ PostgreSQL: `DATABASE_URL=jdbc:postgresql://... DATABASE_USERNAME=... DATABASE_P
 ./gradlew test               # 백엔드 (JDK 21 toolchain, H2 + Flyway, 네트워크는 가짜 구현)
 cd frontend && npm run lint  # 화면
 ```
-CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`를 돌립니다.
+PostgreSQL로 돌리려면 `DATABASE_URL=jdbc:postgresql://localhost:5432/<db> DATABASE_USERNAME=... DATABASE_PASSWORD=... ./gradlew test`.
+
+CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`와 화면의 `npm run lint` · `npm run build`를 돌립니다.
 
 ## API
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/api/domains` | 도메인 등록, 인증용 TXT 레코드 안내 |
 | POST | `/api/domains/{id}/verify` | 소유 인증 |
-| POST | `/api/domains/{id}/scans` | 점검 요청 (인증된 도메인, 10분에 한 번). 응답의 `accessToken`(결과 조회 토큰)은 이때 한 번만 준다 |
+| POST | `/api/domains/{id}/scans` | 점검 요청 (인증된 도메인, 10분에 한 번, 인증 24시간 지나면 TXT 재확인). 응답의 `accessToken`(결과 조회 토큰)은 이때 한 번만 준다 |
 | GET | `/api/scans/{id}` | 점수 · 위험도순 결과. `X-Scan-Token` 헤더 필요(없거나 틀리면 404) |
 
 자세한 명세: [docs/planning/07-api-spec.md](docs/planning/07-api-spec.md)
@@ -108,7 +114,11 @@ CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`를 돌립니다.
   `promtool check rules monitoring/prometheus-alerts.yml`로 검증한다.
 
 ## 알려진 한계와 다음 계획
-- **DNS 리바인딩**: IP 검사 뒤 HTTP · TLS 연결이 이름을 다시 풀어, 그 사이 IP가 바뀌면 검사를 우회할 수 있다 → 검사한 IP로 직접 연결하도록 변경 예정
+- **DNS 리바인딩**: IP 검사 뒤 HTTP · TLS 연결이 이름을 다시 풀어, 그 사이 IP가 바뀌면 검사를 우회할 수 있다 → 아직 대응 안 함, 검사한 IP로 직접 연결하도록 변경 예정(단계 미정)
+- **소유 인증 유효 기간(24시간) 안에는** TXT를 지우거나 주인이 바뀌어도 점검할 수 있다(`mundansok.domain.verification-ttl`로 조정). 배포 전에 인증한 뒤 레코드를 지운 사용자는 다시 인증해야 한다
+- 화면은 "확인하지 못함" 항목을 제목 끝(`…못함`)으로 구분한다. 점검별 상태 필드는 없다 ([ADR 0004](docs/adr/0004-unchecked-as-info-finding.md))
+- 같은 도메인 점검 요청은 잠금으로 줄을 서므로, 인증 재확인(DNS 조회) 동안 뒤 요청이 기다린다. 대기 시간은 미측정
+- CI의 `next build`는 Next.js 16.4.3의 보안 권고 안내로 실패할 수 있다 → Next.js 업그레이드 PR(#32) 필요 ([기록](docs/troubleshooting/frontend-not-checked-in-ci.md))
 - **인증된 도메인은 누구나 점검 요청 가능**: 로그인이 없어 요청자가 도메인 주인인지 확인하지 못한다. 요청한 사람은 그 점검 결과를 볼 수 있다 → 회원 · 팀 단위 도메인 관리(FR-12)와 함께 소유자 확인 ([ADR 0001](docs/adr/0001-scan-result-access-token.md))
 - 결과 링크(토큰 포함)를 가진 사람은 결과를 볼 수 있고, 토큰 만료 · 폐기는 아직 없다
 - 서브도메인 탐색(인증서 투명성 로그)은 범위가 커서 MVP에서 뺐다
