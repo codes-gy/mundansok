@@ -58,6 +58,16 @@ public class DomainService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DOMAIN_NOT_FOUND", "등록되지 않은 도메인입니다"));
     }
 
+    /**
+     * 도메인 행을 잠그고 가져온다. 호출한 트랜잭션이 끝날 때까지 같은 도메인을 잠그려는 다른 요청은 기다린다.
+     * 점검 요청의 "최근 점검 확인 → 새 점검 저장"을 도메인마다 한 번에 하나씩만 돌게 하려는 것
+     */
+    @Transactional
+    public Domain getForUpdate(Long id) {
+        return domains.findByIdForUpdate(id)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DOMAIN_NOT_FOUND", "등록되지 않은 도메인입니다"));
+    }
+
     private static String newToken() {
         byte[] bytes = new byte[16];
         RANDOM.nextBytes(bytes);
