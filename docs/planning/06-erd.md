@@ -19,6 +19,7 @@ erDiagram
         varchar error "실패 사유"
         timestamptz created_at
         timestamptz finished_at
+        varchar access_token_hash "결과 조회 토큰 SHA-256, null이면 조회 불가"
     }
     FINDING {
         bigint id PK

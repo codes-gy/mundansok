@@ -13,6 +13,7 @@ import dev.codesgy.mundansok.net.TlsInfo;
 import dev.codesgy.mundansok.net.TlsInspector;
 import dev.codesgy.mundansok.support.FakeDnsResolver;
 import dev.codesgy.mundansok.support.FakeHttpProbe;
+import dev.codesgy.mundansok.support.TestRows;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -25,6 +26,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -63,6 +65,9 @@ class ScanFlowTest {
 
     @Autowired
     FakeHttpProbe probe;
+
+    @Autowired
+    JdbcTemplate jdbc;
 
     MockMvc mvc;
 
@@ -111,8 +116,9 @@ class ScanFlowTest {
                 .andExpect(jsonPath("$.status").value("QUEUED"))
                 .andReturn().getResponse().getContentAsString();
         Integer scanId = JsonPath.read(requested, "$.id");
+        String token = JsonPath.read(requested, "$.accessToken");
 
-        String result = waitUntilFinished(scanId);
+        String result = waitUntilFinished(scanId, token);
         assertThat((String) JsonPath.read(result, "$.status")).isEqualTo("DONE");
         // 높음(.env) 20 + 보통(CSP · X-Frame-Options · DMARC) 30 = 50점 감점
         assertThat((Integer) JsonPath.read(result, "$.score")).isEqualTo(50);
@@ -149,9 +155,49 @@ class ScanFlowTest {
                 .andExpect(jsonPath("$.code").value("INVALID_DOMAIN"));
     }
 
-    private String waitUntilFinished(Integer scanId) throws Exception {
+    @Test
+    void 점검_결과는_요청할_때_받은_토큰이_있어야_볼_수_있다() throws Exception {
+        Integer id = JsonPath.read(register("owner.example.com"), "$.id");
+        dns.txt("_mundansok-verify.owner.example.com",
+                JsonPath.<String>read(register("owner.example.com"), "$.verification.value"));
+        mvc.perform(post("/api/domains/{id}/verify", id)).andExpect(status().isOk());
+
+        String requested = mvc.perform(post("/api/domains/{id}/scans", id))
+                .andExpect(status().isAccepted())
+                .andReturn().getResponse().getContentAsString();
+        Integer scanId = JsonPath.read(requested, "$.id");
+        String token = JsonPath.read(requested, "$.accessToken");
+        // 256비트 난수를 base64url(패딩 없음)로: 43자
+        assertThat(token).hasSize(43).matches("[A-Za-z0-9_-]+");
+
+        // 순번 id만으로는 볼 수 없다 — 있는지 없는지도 알려 주지 않도록 없는 점검과 같은 404
+        mvc.perform(get("/api/scans/{id}", scanId))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SCAN_NOT_FOUND"));
+        mvc.perform(get("/api/scans/{id}", scanId).header("X-Scan-Token", "A".repeat(43)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("SCAN_NOT_FOUND"));
+
+        String result = waitUntilFinished(scanId, token);
+        assertThat((Integer) JsonPath.read(result, "$.id")).isEqualTo(scanId);
+        // 토큰은 요청 응답에서 한 번만 준다
+        assertThat((Object) JsonPath.read(result, "$.accessToken")).isNull();
+    }
+
+    @Test
+    void 토큰이_없는_예전_점검은_누구도_볼_수_없다() throws Exception {
+        Long domainId = TestRows.verifiedDomain(jdbc, "legacy.example.com");
+        Long scanId = TestRows.scan(jdbc, domainId, "DONE", Instant.now());
+        mvc.perform(get("/api/scans/{id}", scanId))
+                .andExpect(status().isNotFound());
+        mvc.perform(get("/api/scans/{id}", scanId).header("X-Scan-Token", ""))
+                .andExpect(status().isNotFound());
+    }
+
+    private String waitUntilFinished(Integer scanId, String token) throws Exception {
         for (int i = 0; i < 100; i++) {
-            String body = mvc.perform(get("/api/scans/{id}", scanId)).andReturn().getResponse().getContentAsString();
+            String body = mvc.perform(get("/api/scans/{id}", scanId).header("X-Scan-Token", token))
+                    .andReturn().getResponse().getContentAsString();
             String status = JsonPath.read(body, "$.status");
             if (status.equals("DONE") || status.equals("FAILED")) return body;
             Thread.sleep(50);

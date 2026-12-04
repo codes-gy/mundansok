@@ -4,8 +4,14 @@ import dev.codesgy.mundansok.common.ApiException;
 import dev.codesgy.mundansok.config.ScanProperties;
 import dev.codesgy.mundansok.domain.Domain;
 import dev.codesgy.mundansok.domain.DomainService;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
@@ -25,6 +31,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public class ScanService {
 
     private static final Logger log = LoggerFactory.getLogger(ScanService.class);
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     private final DomainService domains;
     private final ScanRepository scans;
@@ -52,9 +59,12 @@ public class ScanService {
         this.newTx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    /** 점검 기록과, 결과를 볼 때 필요한 조회 토큰 원문. 토큰은 이때 한 번만 돌려준다 */
+    public record Requested(Scan scan, String accessToken) {}
+
     /** 소유 인증된 도메인만, 쿨다운이 지났을 때만 점검을 큐에 넣는다. 실제 점검은 커밋 뒤 별도 스레드에서 돈다 */
     @Transactional
-    public Scan request(Long domainId) {
+    public Requested request(Long domainId) {
         Domain domain = domains.get(domainId);
         if (!domain.isVerified()) {
             throw new ApiException(HttpStatus.FORBIDDEN, "DOMAIN_NOT_VERIFIED", "도메인 소유 인증을 먼저 마쳐 주세요");
@@ -67,7 +77,8 @@ public class ScanService {
             }
         });
 
-        Scan scan = scans.save(new Scan(domainId, clock.instant()));
+        String accessToken = newAccessToken();
+        Scan scan = scans.save(new Scan(domainId, clock.instant(), sha256(accessToken)));
         Long scanId = scan.getId();
         String host = domain.getName();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -80,7 +91,7 @@ public class ScanService {
                 }
             }
         });
-        return scan;
+        return new Requested(scan, accessToken);
     }
 
     /**
@@ -101,14 +112,42 @@ public class ScanService {
         throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "SCAN_QUEUE_FULL", "지금은 점검 요청이 많아요. 잠시 후 다시 요청해 주세요");
     }
 
+    /**
+     * 조회 토큰이 맞을 때만 점검을 돌려준다. 순번 id만 아는 사람이 남의 결과를 차례로 긁어 가지 못하게 하려는 것.
+     * 토큰이 없거나 틀려도 없는 점검과 똑같이 404로 — 어떤 id가 있는지도 알려 주지 않는다
+     */
     @Transactional(readOnly = true)
-    public Scan get(Long scanId) {
+    public Scan get(Long scanId, String accessToken) {
         return scans.findById(scanId)
+                .filter(scan -> matches(scan.getAccessTokenHash(), accessToken))
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SCAN_NOT_FOUND", "점검 기록을 찾을 수 없습니다"));
     }
 
     @Transactional(readOnly = true)
     public List<Finding> findingsOf(Long scanId) {
         return findings.findByScanId(scanId);
+    }
+
+    /** 256비트 난수, URL에 그대로 넣을 수 있게 base64url(패딩 없음) */
+    private static String newAccessToken() {
+        byte[] bytes = new byte[32];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    /** 저장된 해시와 비교. 길이가 같은 hex끼리 상수 시간으로 비교한다 */
+    private static boolean matches(String storedHash, String accessToken) {
+        if (storedHash == null || accessToken == null || accessToken.isEmpty()) return false;
+        return MessageDigest.isEqual(storedHash.getBytes(StandardCharsets.US_ASCII),
+                sha256(accessToken).getBytes(StandardCharsets.US_ASCII));
+    }
+
+    private static String sha256(String value) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }

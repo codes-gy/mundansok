@@ -23,7 +23,7 @@ export function DomainForm() {
       const domain = await registerDomain(name.trim());
       if (domain.verified) {
         const scan = await requestScan(domain.id);
-        router.push(scanPath(scan.id, domain.name));
+        router.push(scanPath(scan.id, scan.accessToken, domain.name));
         return;
       }
       router.push(`/verify?domain=${encodeURIComponent(domain.name)}`);
