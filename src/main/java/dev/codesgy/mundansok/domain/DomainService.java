@@ -7,6 +7,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.HexFormat;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,11 +29,20 @@ public class DomainService {
         this.properties = properties;
     }
 
-    /** 같은 도메인을 다시 등록하면 기존 도메인과 토큰을 그대로 돌려준다 */
-    @Transactional
+    /**
+     * 같은 도메인을 다시 등록하면 기존 도메인과 토큰을 그대로 돌려준다.
+     * 같은 이름이 동시에 들어오면 둘 다 "없음"을 보고 저장해 유니크 제약에 걸린다. 그때는 먼저 저장된 행을 다시 읽어 돌려준다.
+     * 실패한 저장이 이 메서드의 트랜잭션을 망가뜨리지 않도록 바깥 트랜잭션을 두지 않고, 저장 · 조회를 각각의 트랜잭션으로 돌린다
+     */
     public Domain register(String input) {
         String name = DomainNames.normalize(input);
-        return domains.findByName(name).orElseGet(() -> domains.save(new Domain(name, newToken(), clock.instant())));
+        return domains.findByName(name).orElseGet(() -> {
+            try {
+                return domains.saveAndFlush(new Domain(name, newToken(), clock.instant()));
+            } catch (DataIntegrityViolationException e) {
+                return domains.findByName(name).orElseThrow(() -> e);
+            }
+        });
     }
 
     /** _mundansok-verify.<도메인> TXT 레코드에 토큰이 있으면 소유를 인증한다 */

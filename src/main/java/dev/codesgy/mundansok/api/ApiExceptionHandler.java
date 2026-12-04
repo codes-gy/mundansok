@@ -1,6 +1,7 @@
 package dev.codesgy.mundansok.api;
 
 import dev.codesgy.mundansok.common.ApiException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -19,6 +20,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handle(MethodArgumentNotValidException e) {
         return problem(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "입력값을 확인해 주세요");
+    }
+
+    /** 동시 요청으로 유니크 제약 등에 걸린 경우. 500 대신 다시 시도하라는 409를 Problem Details로 준다 */
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ProblemDetail handle(DataIntegrityViolationException e) {
+        return problem(HttpStatus.CONFLICT, "CONFLICT", "같은 요청이 동시에 처리됐어요. 잠시 후 다시 시도해 주세요");
     }
 
     private static ProblemDetail problem(HttpStatus status, String code, String message) {
