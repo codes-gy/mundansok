@@ -19,6 +19,31 @@ class ExposedFileCheckTest {
                 .containsExactly("Git 저장소 노출", "환경 변수 파일(.env) 노출");
     }
 
+    private static final String[] PATHS = {"/.git/HEAD", "/.git/config", "/.svn/wc.db", "/.DS_Store", "/.env",
+            "/actuator", "/actuator/env", "/server-status", "/phpinfo.php", "/v3/api-docs", "/swagger-ui/index.html"};
+
+    @Test
+    void 연결이_안_되면_문제_없음이_아니라_확인하지_못함으로_남긴다() {
+        for (String path : PATHS) probe.unreachable("https://example.com" + path);
+        assertThat(check.run("example.com")).singleElement().satisfies(f -> {
+            assertThat(f.title()).isEqualTo("민감 파일을 확인하지 못함");
+            assertThat(f.severity()).isEqualTo(Severity.INFO);
+            assertThat(f.detail()).contains("11개");
+        });
+    }
+
+    @Test
+    void 일부_경로만_확인하지_못하면_찾은_문제와_함께_못_본_경로를_알린다() {
+        probe.respond("https://example.com/.env", 200, Map.of(), "DB_PASSWORD=secret\n");
+        probe.unreachable("https://example.com/actuator/env");
+        assertThat(check.run("example.com")).extracting(CheckFinding::title)
+                .containsExactly("환경 변수 파일(.env) 노출", "민감 파일 일부를 확인하지 못함");
+        assertThat(check.run("example.com")).last().satisfies(f -> {
+            assertThat(f.severity()).isEqualTo(Severity.INFO);
+            assertThat(f.detail()).contains("/actuator/env");
+        });
+    }
+
     @Test
     void 결과에_비밀_값을_담지_않는다() {
         probe.respond("https://example.com/.env", 200, Map.of(), "DB_PASSWORD=secret\n");
