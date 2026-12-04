@@ -51,6 +51,8 @@ class ScanRejectionTest {
     void 대기열이_가득_차면_503을_주고_점검을_남기지_않는다() throws Exception {
         Long domainId = TestRows.verifiedDomain(jdbc, "busy.example.com");
         double rejectedBefore = rejectedCount();
+        // 같은 컨텍스트를 쓰는 다른 테스트의 점검이 아직 돌고 있으면 빈 자리 계산이 어긋난다
+        waitUntilIdle();
 
         CountDownLatch release = new CountDownLatch(1);
         int capacity = executor.getMaxPoolSize() + executor.getQueueCapacity();
