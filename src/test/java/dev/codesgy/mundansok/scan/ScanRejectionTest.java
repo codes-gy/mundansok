@@ -55,16 +55,24 @@ class ScanRejectionTest {
         waitUntilIdle();
 
         CountDownLatch release = new CountDownLatch(1);
-        int capacity = executor.getMaxPoolSize() + executor.getQueueCapacity();
+        // 풀 스레드가 이미 떠 있으면 작업이 먼저 대기열에 들어가고 스레드가 나중에 꺼내 간다.
+        // 한꺼번에 넣으면 스레드가 꺼내기 전에 대기열이 차 거절될 수 있어, 스레드를 모두 붙잡은 뒤 대기열을 채운다
+        CountDownLatch running = new CountDownLatch(executor.getMaxPoolSize());
+        Runnable blocker = () -> {
+            running.countDown();
+            try {
+                release.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
         try {
-            for (int i = 0; i < capacity; i++) {
-                executor.execute(() -> {
-                    try {
-                        release.await(10, TimeUnit.SECONDS);
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                });
+            for (int i = 0; i < executor.getMaxPoolSize(); i++) {
+                executor.execute(blocker);
+            }
+            assertThat(running.await(5, TimeUnit.SECONDS)).isTrue();
+            for (int i = 0; i < executor.getQueueCapacity(); i++) {
+                executor.execute(blocker);
             }
 
             mvc.perform(post("/api/domains/{id}/scans", domainId))
