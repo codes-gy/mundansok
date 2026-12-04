@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ApiError, registerDomain, requestScan, scanPath } from "@/lib/api";
+import { ApiError, loginPath, registerDomain, requestScan, scanPath } from "@/lib/api";
 
-/** 도메인을 등록하고, 이미 인증된 도메인이면 바로 점검을 시작한다 */
+/** 도메인을 등록하고, 이미 인증된 도메인이면 바로 점검을 시작한다. 로그인하지 않았으면 로그인 화면으로 보내고 끝나면 인증 화면으로 */
 export function DomainForm() {
   const router = useRouter();
   const [name, setName] = useState("");
@@ -28,6 +28,10 @@ export function DomainForm() {
       }
       router.push(`/verify?domain=${encodeURIComponent(domain.name)}`);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        router.push(loginPath(`/verify?domain=${encodeURIComponent(name.trim())}`));
+        return;
+      }
       setError(e instanceof ApiError ? e.message : "요청을 처리하지 못했어요");
       setPending(false);
     }
@@ -63,7 +67,7 @@ export function DomainForm() {
         </p>
       ) : (
         <p id="domain-hint" className="field__hint">
-          내가 관리하는 도메인만 점검할 수 있어요. 다음 단계에서 DNS로 소유를 확인해요.
+          로그인한 뒤, 내가 관리하는 도메인만 점검할 수 있어요. 다음 단계에서 DNS로 소유를 확인해요.
         </p>
       )}
     </form>

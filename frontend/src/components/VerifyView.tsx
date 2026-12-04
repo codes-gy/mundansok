@@ -3,7 +3,15 @@
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ApiError, type DomainResponse, registerDomain, requestScan, scanPath, verifyDomain } from "@/lib/api";
+import {
+  ApiError,
+  type DomainResponse,
+  loginPath,
+  registerDomain,
+  requestScan,
+  scanPath,
+  verifyDomain,
+} from "@/lib/api";
 import { AlertIcon } from "./Icons";
 import { SiteHeader } from "./SiteHeader";
 import { Stepper } from "./Stepper";
@@ -16,7 +24,8 @@ export function VerifyView() {
   const [error, setError] = useState<{ title: string; body: string } | null>(null);
   const [pending, setPending] = useState(false);
 
-  // 등록은 같은 도메인이면 기존 인증 값을 돌려주므로, 새로고침해도 같은 레코드가 나온다
+  // 등록은 같은 회원 · 같은 도메인이면 기존 인증 값을 돌려주므로, 새로고침해도 같은 레코드가 나온다.
+  // 로그인하지 않았으면 로그인한 뒤 이 화면으로 돌아온다
   useEffect(() => {
     if (!name) return;
     let cancelled = false;
@@ -25,12 +34,17 @@ export function VerifyView() {
         if (!cancelled) setDomain(result);
       })
       .catch((e) => {
-        if (!cancelled) setLoadError(e instanceof ApiError ? e.message : "도메인 정보를 불러오지 못했어요");
+        if (cancelled) return;
+        if (e instanceof ApiError && e.status === 401) {
+          router.replace(loginPath(`/verify?domain=${encodeURIComponent(name)}`));
+          return;
+        }
+        setLoadError(e instanceof ApiError ? e.message : "도메인 정보를 불러오지 못했어요");
       });
     return () => {
       cancelled = true;
     };
-  }, [name]);
+  }, [name, router]);
 
   async function onVerify() {
     if (!domain) return;
@@ -42,6 +56,10 @@ export function VerifyView() {
       const scan = await requestScan(verified.id);
       router.push(scanPath(scan.id, scan.accessToken, verified.name));
     } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        router.push(loginPath(`/verify?domain=${encodeURIComponent(domain.name)}`));
+        return;
+      }
       if (e instanceof ApiError && e.code === "DOMAIN_VERIFICATION_EXPIRED") {
         // 화면을 연 뒤 인증 유효 기간이 지난 경우. 다시 불러와 TXT 레코드 안내를 보여 준다
         setDomain(await registerDomain(domain.name).catch(() => domain));
@@ -88,7 +106,7 @@ export function VerifyView() {
           <p className="lead">
             {domain?.verified
               ? "바로 점검을 시작할 수 있어요."
-              : "DNS 관리 화면에서 아래 TXT 레코드를 하나 추가해 주세요. 인증은 24시간 동안 유효하고, 그 뒤에는 점검할 때마다 이 레코드를 다시 확인해요. 계속 점검하려면 지우지 말고 두세요."}
+              : "DNS 관리 화면에서 아래 TXT 레코드를 하나 추가해 주세요. 값은 내 계정 전용이라, 동료가 같은 도메인을 인증했어도 내 값을 따로 넣어야 해요. 인증은 24시간 동안 유효하고, 그 뒤에는 점검할 때마다 이 레코드를 다시 확인해요. 계속 점검하려면 지우지 말고 두세요."}
           </p>
         </div>
 

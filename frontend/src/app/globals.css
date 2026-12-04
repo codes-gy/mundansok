@@ -163,6 +163,35 @@ code,
   text-decoration: none;
 }
 
+/* 머리글 오른쪽: 도메인 · 메뉴 + 로그인 상태 */
+.site-header__right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.auth-nav {
+  align-items: center;
+}
+
+.auth-nav .link-button {
+  border: 0;
+  background: none;
+  font-family: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.auth-nav__email {
+  max-width: 220px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .site-footer {
   border-top: 1px solid var(--line);
   background: var(--surface);
@@ -905,4 +934,63 @@ code,
   padding: 32px;
   color: var(--muted);
   text-align: center;
+}
+
+/* 로그인 · 가입 · 비밀번호 재설정 */
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 560px;
+}
+
+.auth-notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 20px;
+}
+
+/* 내 도메인 */
+.domain-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.domain-list__item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 20px;
+}
+
+.domain-list__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.domain-list__name {
+  font-size: 17px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.domain-list__meta {
+  font-size: 15px;
+}
+
+.badge--muted {
+  background: var(--low-bg);
+  color: var(--low-fg);
+}
+
+.badge--ok {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
 }
