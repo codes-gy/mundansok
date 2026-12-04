@@ -42,7 +42,11 @@ export function VerifyView() {
       const scan = await requestScan(verified.id);
       router.push(scanPath(scan.id, scan.accessToken, verified.name));
     } catch (e) {
-      if (e instanceof ApiError && e.code === "VERIFICATION_RECORD_NOT_FOUND") {
+      if (e instanceof ApiError && e.code === "DOMAIN_VERIFICATION_EXPIRED") {
+        // 화면을 연 뒤 인증 유효 기간이 지난 경우. 다시 불러와 TXT 레코드 안내를 보여 준다
+        setDomain(await registerDomain(domain.name).catch(() => domain));
+        setError({ title: "소유 인증이 만료됐어요", body: e.message });
+      } else if (e instanceof ApiError && e.code === "VERIFICATION_RECORD_NOT_FOUND") {
         setError({
           title: "아직 레코드를 찾지 못했어요",
           body: "DNS에 반영되기까지 몇 분에서 최대 1시간쯤 걸릴 수 있어요. 이름과 값을 다시 확인하고 잠시 뒤에 눌러 주세요.",
@@ -84,7 +88,7 @@ export function VerifyView() {
           <p className="lead">
             {domain?.verified
               ? "바로 점검을 시작할 수 있어요."
-              : "DNS 관리 화면에서 아래 TXT 레코드를 하나 추가해 주세요. 점검이 끝나면 지워도 돼요."}
+              : "DNS 관리 화면에서 아래 TXT 레코드를 하나 추가해 주세요. 인증은 24시간 동안 유효하고, 그 뒤에는 점검할 때마다 이 레코드를 다시 확인해요. 계속 점검하려면 지우지 말고 두세요."}
           </p>
         </div>
 

@@ -69,9 +69,7 @@ public class ScanService {
     @Transactional
     public Requested request(Long domainId) {
         Domain domain = domains.getForUpdate(domainId);
-        if (!domain.isVerified()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "DOMAIN_NOT_VERIFIED", "도메인 소유 인증을 먼저 마쳐 주세요");
-        }
+        domains.requireVerified(domain);
         scans.findFirstByDomainIdOrderByCreatedAtDesc(domainId).ifPresent(last -> {
             Duration since = Duration.between(last.getCreatedAt(), clock.instant());
             if (since.compareTo(properties.cooldown()) < 0) {

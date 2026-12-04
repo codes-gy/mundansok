@@ -29,11 +29,12 @@ public class DomainController {
     /** 소유 인증 전에는 TXT 레코드 안내를 함께 준다 */
     public record DomainResponse(Long id, String name, boolean verified, Instant verifiedAt, VerificationRecord verification) {
 
-        static DomainResponse of(Domain domain) {
-            VerificationRecord record = domain.isVerified()
+        /** verified는 인증 유효 기간까지 따진 값. 만료되면 다시 TXT 레코드 안내를 준다 */
+        static DomainResponse of(Domain domain, boolean verified) {
+            VerificationRecord record = verified
                     ? null
                     : new VerificationRecord("TXT", domain.verificationRecordName(), domain.verificationRecordValue());
-            return new DomainResponse(domain.getId(), domain.getName(), domain.isVerified(), domain.getVerifiedAt(), record);
+            return new DomainResponse(domain.getId(), domain.getName(), verified, domain.getVerifiedAt(), record);
         }
     }
 
@@ -42,11 +43,13 @@ public class DomainController {
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public DomainResponse register(@Valid @RequestBody RegisterRequest request) {
-        return DomainResponse.of(domains.register(request.name()));
+        Domain domain = domains.register(request.name());
+        return DomainResponse.of(domain, domains.isVerified(domain));
     }
 
     @PostMapping("/{id}/verify")
     public DomainResponse verify(@PathVariable Long id) {
-        return DomainResponse.of(domains.verify(id));
+        Domain domain = domains.verify(id);
+        return DomainResponse.of(domain, domains.isVerified(domain));
     }
 }

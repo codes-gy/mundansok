@@ -194,6 +194,54 @@ class ScanFlowTest {
                 .andExpect(status().isNotFound());
     }
 
+    @Test
+    void 소유_인증이_만료되고_TXT가_없으면_다시_인증해야_점검할_수_있다() throws Exception {
+        Long id = TestRows.verifiedDomain(jdbc, "expired.example.com", Instant.now().minus(Duration.ofHours(25)));
+
+        mvc.perform(post("/api/domains/{id}/scans", id))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("DOMAIN_VERIFICATION_EXPIRED"));
+        // 화면이 다시 TXT 레코드 안내를 보여 줄 수 있게 인증 안 됨으로 내려 준다
+        String registered = register("expired.example.com");
+        assertThat((Boolean) JsonPath.read(registered, "$.verified")).isFalse();
+        assertThat((String) JsonPath.read(registered, "$.verification.value")).isEqualTo("mundansok-verify=token");
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM scan WHERE domain_id = ?", Integer.class, id)).isZero();
+
+        dns.txt("_mundansok-verify.expired.example.com", "mundansok-verify=token");
+        mvc.perform(post("/api/domains/{id}/verify", id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+        mvc.perform(post("/api/domains/{id}/scans", id)).andExpect(status().isAccepted());
+    }
+
+    @Test
+    void 소유_인증이_만료돼도_TXT가_남아_있으면_점검할_때_다시_확인하고_갱신한다() throws Exception {
+        Instant old = Instant.now().minus(Duration.ofHours(25));
+        Long id = TestRows.verifiedDomain(jdbc, "kept.example.com", old);
+        dns.txt("_mundansok-verify.kept.example.com", "mundansok-verify=token");
+
+        mvc.perform(post("/api/domains/{id}/scans", id)).andExpect(status().isAccepted());
+        Instant renewed = jdbc.queryForObject("SELECT verified_at FROM domain WHERE id = ?", java.sql.Timestamp.class, id)
+                .toInstant();
+        assertThat(renewed).isAfter(old.plus(Duration.ofHours(24)));
+    }
+
+    @Test
+    void 소유_인증을_다시_확인할_때_DNS가_안_되면_점검하지_않는다() throws Exception {
+        Long id = TestRows.verifiedDomain(jdbc, "dnsdown.example.com", Instant.now().minus(Duration.ofHours(25)));
+        dns.failing(true);
+        mvc.perform(post("/api/domains/{id}/scans", id))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("DNS_UNAVAILABLE"));
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM scan WHERE domain_id = ?", Integer.class, id)).isZero();
+    }
+
+    @Test
+    void 인증한_지_하루가_안_됐으면_TXT를_다시_보지_않는다() throws Exception {
+        Long id = TestRows.verifiedDomain(jdbc, "fresh.example.com", Instant.now().minus(Duration.ofHours(23)));
+        mvc.perform(post("/api/domains/{id}/scans", id)).andExpect(status().isAccepted());
+    }
+
     private String waitUntilFinished(Integer scanId, String token) throws Exception {
         for (int i = 0; i < 100; i++) {
             String body = mvc.perform(get("/api/scans/{id}", scanId).header("X-Scan-Token", token))

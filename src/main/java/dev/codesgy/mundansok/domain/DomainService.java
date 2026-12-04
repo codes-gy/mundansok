@@ -1,9 +1,11 @@
 package dev.codesgy.mundansok.domain;
 
 import dev.codesgy.mundansok.common.ApiException;
+import dev.codesgy.mundansok.config.DomainProperties;
 import dev.codesgy.mundansok.net.DnsResolver;
 import java.security.SecureRandom;
 import java.time.Clock;
+import java.time.Instant;
 import java.util.HexFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -17,11 +19,13 @@ public class DomainService {
     private final DomainRepository domains;
     private final DnsResolver dns;
     private final Clock clock;
+    private final DomainProperties properties;
 
-    public DomainService(DomainRepository domains, DnsResolver dns, Clock clock) {
+    public DomainService(DomainRepository domains, DnsResolver dns, Clock clock, DomainProperties properties) {
         this.domains = domains;
         this.dns = dns;
         this.clock = clock;
+        this.properties = properties;
     }
 
     /** 같은 도메인을 다시 등록하면 기존 도메인과 토큰을 그대로 돌려준다 */
@@ -35,21 +39,47 @@ public class DomainService {
     @Transactional
     public Domain verify(Long id) {
         Domain domain = get(id);
-        if (domain.isVerified()) return domain;
+        if (isVerified(domain)) return domain;
 
-        boolean found;
-        try {
-            found = dns.txt(domain.verificationRecordName()).stream()
-                    .anyMatch(value -> value.trim().equals(domain.verificationRecordValue()));
-        } catch (IllegalStateException e) {
-            throw new ApiException(HttpStatus.BAD_GATEWAY, "DNS_UNAVAILABLE", "DNS를 조회하지 못했습니다. 잠시 후 다시 시도해 주세요");
-        }
-        if (!found) {
+        if (!hasVerificationRecord(domain)) {
             throw new ApiException(HttpStatus.CONFLICT, "VERIFICATION_RECORD_NOT_FOUND",
                     domain.verificationRecordName() + " TXT 레코드에서 인증 값을 찾지 못했습니다. DNS 반영에는 몇 분이 걸릴 수 있어요");
         }
         domain.markVerified(clock.instant());
         return domain;
+    }
+
+    /** 소유 인증이 아직 유효한지. 인증한 지 verification-ttl이 지나면 다시 확인해야 한다 */
+    public boolean isVerified(Domain domain) {
+        Instant verifiedAt = domain.getVerifiedAt();
+        return verifiedAt != null && clock.instant().isBefore(verifiedAt.plus(properties.verificationTtl()));
+    }
+
+    /**
+     * 점검 전에 소유 인증을 확인한다. 한 번도 인증하지 않았으면 거절하고, 유효 기간이 지났으면 TXT 레코드를 다시 본다.
+     * 레코드가 남아 있으면 인증 시각을 갱신하고, 없으면 거절한다 — 도메인 주인이 바뀌었거나 레코드를 지운 경우.
+     * 호출한 쪽의 트랜잭션 안에서 갱신한다
+     */
+    @Transactional
+    public void requireVerified(Domain domain) {
+        if (domain.getVerifiedAt() == null) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "DOMAIN_NOT_VERIFIED", "도메인 소유 인증을 먼저 마쳐 주세요");
+        }
+        if (isVerified(domain)) return;
+        if (!hasVerificationRecord(domain)) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "DOMAIN_VERIFICATION_EXPIRED",
+                    "소유 인증이 만료됐어요. " + domain.verificationRecordName() + " TXT 레코드를 다시 넣고 인증해 주세요");
+        }
+        domain.markVerified(clock.instant());
+    }
+
+    private boolean hasVerificationRecord(Domain domain) {
+        try {
+            return dns.txt(domain.verificationRecordName()).stream()
+                    .anyMatch(value -> value.trim().equals(domain.verificationRecordValue()));
+        } catch (IllegalStateException e) {
+            throw new ApiException(HttpStatus.BAD_GATEWAY, "DNS_UNAVAILABLE", "DNS를 조회하지 못했습니다. 잠시 후 다시 시도해 주세요");
+        }
     }
 
     @Transactional(readOnly = true)

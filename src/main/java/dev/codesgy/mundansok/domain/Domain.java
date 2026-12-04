@@ -7,7 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import java.time.Instant;
 
-/** 점검 대상 도메인. 소유 인증(verifiedAt)이 있어야 점검할 수 있다 */
+/** 점검 대상 도메인. 소유 인증(verifiedAt)이 유효 기간 안에 있어야 점검할 수 있다 (DomainService.isVerified) */
 @Entity
 public class Domain {
 
@@ -42,10 +42,6 @@ public class Domain {
     /** 소유 인증 TXT 레코드에 넣을 값 */
     public String verificationRecordValue() {
         return "mundansok-verify=" + verificationToken;
-    }
-
-    public boolean isVerified() {
-        return verifiedAt != null;
     }
 
     void markVerified(Instant at) {
