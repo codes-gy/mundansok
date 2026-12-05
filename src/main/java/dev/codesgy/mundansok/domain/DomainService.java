@@ -9,6 +9,8 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import dev.codesgy.mundansok.member.MemberWithdrawn;
+import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -138,5 +140,13 @@ public class DomainService {
         byte[] bytes = new byte[16];
         RANDOM.nextBytes(bytes);
         return HexFormat.of().formatHex(bytes);
+    }
+
+    /**
+     * 탈퇴한 회원의 소유 인증을 지운다 (ADR 0008). 도메인 행은 다른 회원이 함께 쓰고 점검 기록 · 쿨다운이 붙어 있어 남긴다
+     */
+    @EventListener
+    public void onWithdrawn(MemberWithdrawn event) {
+        ownerships.deleteByMemberId(event.memberId());
     }
 }

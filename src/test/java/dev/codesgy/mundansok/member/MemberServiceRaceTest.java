@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.codesgy.mundansok.common.ApiException;
 import dev.codesgy.mundansok.support.FakeNetwork;
-import dev.codesgy.mundansok.support.FakePasswordResetMailer;
+import dev.codesgy.mundansok.support.FakeAccountMailer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -29,7 +29,7 @@ class MemberServiceRaceTest {
     MemberService members;
 
     @Autowired
-    FakePasswordResetMailer mailer;
+    FakeAccountMailer mailer;
 
     private static String unique(String prefix) {
         return prefix + "-" + System.nanoTime() + "@example.com";
@@ -69,7 +69,7 @@ class MemberServiceRaceTest {
     @Test
     void 동시에_틀린_비밀번호를_보내도_정한_횟수까지만_비밀번호를_비교한다() throws Exception {
         String email = unique("parallel");
-        members.signup(email, PASSWORD);
+        members.signup(email, PASSWORD, "198.51.100.1");
         String ip = "203.0.113." + (System.nanoTime() % 200);
 
         List<String> results = runTogether(20, () -> members.authenticate(email, "wrong-password-1", ip));
@@ -82,7 +82,7 @@ class MemberServiceRaceTest {
     @Test
     void 같은_재설정_토큰을_동시에_써도_한_번만_성공한다() throws Exception {
         String email = unique("reset-race");
-        members.signup(email, PASSWORD);
+        members.signup(email, PASSWORD, "198.51.100.1");
         members.requestPasswordReset(email);
         String token = mailer.lastTokenFor(email);
 

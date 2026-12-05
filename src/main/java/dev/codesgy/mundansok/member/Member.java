@@ -29,6 +29,9 @@ public class Member {
     @Column(nullable = false)
     private Instant passwordChangedAt;
 
+    /** 가입 확인 메일의 링크를 누른 시각. null이면 아직 확인 전 — 도메인 기능을 쓸 수 없다 (ADR 0007) */
+    private Instant emailVerifiedAt;
+
     protected Member() {}
 
     public Member(String email, String passwordHash, Instant createdAt) {
@@ -41,6 +44,14 @@ public class Member {
     void changePassword(String passwordHash, Instant at) {
         this.passwordHash = passwordHash;
         this.passwordChangedAt = at;
+    }
+
+    void markEmailVerified(Instant at) {
+        if (emailVerifiedAt == null) this.emailVerifiedAt = at;
+    }
+
+    public boolean isEmailVerified() {
+        return emailVerifiedAt != null;
     }
 
     public MemberPrincipal toPrincipal() {

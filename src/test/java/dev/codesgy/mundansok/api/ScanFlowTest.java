@@ -14,7 +14,7 @@ import dev.codesgy.mundansok.net.TlsInfo;
 import dev.codesgy.mundansok.net.TlsInspector;
 import dev.codesgy.mundansok.support.FakeDnsResolver;
 import dev.codesgy.mundansok.support.FakeHttpProbe;
-import dev.codesgy.mundansok.support.FakePasswordResetMailer;
+import dev.codesgy.mundansok.support.FakeAccountMailer;
 import dev.codesgy.mundansok.support.Members;
 import dev.codesgy.mundansok.support.TestRows;
 import java.time.Duration;
@@ -55,8 +55,8 @@ class ScanFlowTest {
 
         @Bean
         @Primary
-        FakePasswordResetMailer fakeMailer() {
-            return new FakePasswordResetMailer();
+        FakeAccountMailer fakeMailer() {
+            return new FakeAccountMailer();
         }
 
         @Bean
