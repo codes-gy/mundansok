@@ -46,11 +46,18 @@ class CorsCheckTest {
     }
 
     @Test
-    void CORS_헤더가_없거나_연결이_안_되면_알리지_않는다() {
+    void CORS_헤더가_없으면_알리지_않는다() {
         probe.respond("https://example.com/", 200, Map.of(), "<html>");
         assertThat(check.run("example.com")).isEmpty();
+    }
 
+    @Test
+    void 연결이_안_되면_문제_없음이_아니라_확인하지_못함으로_남긴다() {
         probe.unreachable("https://example.com/");
-        assertThat(check.run("example.com")).isEmpty();
+        assertThat(check.run("example.com")).singleElement().satisfies(f -> {
+            assertThat(f.title()).isEqualTo("CORS 설정을 확인하지 못함");
+            assertThat(f.severity()).isEqualTo(Severity.INFO);
+            assertThat(f.detail()).contains("https://example.com/");
+        });
     }
 }

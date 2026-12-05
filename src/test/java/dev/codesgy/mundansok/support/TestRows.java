@@ -10,9 +10,13 @@ public final class TestRows {
     private TestRows() {}
 
     public static Long verifiedDomain(JdbcTemplate jdbc, String name) {
-        Timestamp now = Timestamp.from(Instant.now());
+        return verifiedDomain(jdbc, name, Instant.now());
+    }
+
+    /** 소유 인증 시각을 정해 넣는다. 인증 토큰은 'token'이라 TXT 값은 mundansok-verify=token */
+    public static Long verifiedDomain(JdbcTemplate jdbc, String name, Instant verifiedAt) {
         jdbc.update("INSERT INTO domain (name, verification_token, verified_at, created_at) VALUES (?, 'token', ?, ?)",
-                name, now, now);
+                name, Timestamp.from(verifiedAt), Timestamp.from(verifiedAt));
         return jdbc.queryForObject("SELECT id FROM domain WHERE name = ?", Long.class, name);
     }
 

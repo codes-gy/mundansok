@@ -75,13 +75,17 @@ public class ExposedFileCheck implements Check {
     public List<CheckFinding> run(String host) {
         List<CheckFinding> findings = new ArrayList<>();
         Set<String> found = new HashSet<>();
+        List<String> unreachable = new ArrayList<>();
+        int requested = 0;
         for (Target target : TARGETS) {
             if (found.contains(target.title())) continue;
             String url = "https://" + host + target.path();
             HttpResult result;
+            requested++;
             try {
                 result = probe.get(url);
             } catch (UncheckedIOException e) {
+                unreachable.add(target.path());
                 continue;
             }
             if (result.status() == 200 && target.signature().test(result.bodyPrefix())) {
@@ -89,6 +93,14 @@ public class ExposedFileCheck implements Check {
                 findings.add(new CheckFinding(id(), target.severity(), target.title(),
                         url + " 가 200으로 응답하고 내용이 실제 파일 형식과 일치합니다", target.recommendation()));
             }
+        }
+        // 연결하지 못한 경로를 건너뛰기만 하면 결과가 비어 "문제 없음"으로 보인다. 못 본 경로를 따로 남긴다
+        if (!unreachable.isEmpty()) {
+            boolean all = unreachable.size() == requested;
+            findings.add(new CheckFinding(id(), Severity.INFO, all ? "민감 파일을 확인하지 못함" : "민감 파일 일부를 확인하지 못함",
+                    "https://" + host + " 에 연결하지 못해 경로 " + unreachable.size() + "개를 확인하지 못했습니다: "
+                            + String.join(", ", unreachable),
+                    "HTTPS로 접속되는지 확인한 뒤 다시 점검해 주세요"));
         }
         return findings;
     }

@@ -10,6 +10,14 @@ export const CHECKS = [
   { id: "cors", label: "CORS 설정", summary: "다른 사이트가 응답을 읽을 수 있는지" },
 ] as const;
 
+/**
+ * 연결 실패 · DNS 실패 · 오류로 확인하지 못한 점검. 백엔드는 이런 경우 결과를 비우지 않고
+ * 위험도 INFO, 제목 "…확인하지 못함" · "점검을 끝내지 못함"으로 남긴다
+ */
+export function isUnchecked(finding: { severity: Severity; title: string }) {
+  return finding.severity === "INFO" && finding.title.endsWith("못함");
+}
+
 export function checkLabel(id: string) {
   return CHECKS.find((check) => check.id === id)?.label ?? id;
 }

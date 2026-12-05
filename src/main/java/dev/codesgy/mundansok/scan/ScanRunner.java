@@ -36,7 +36,30 @@ public class ScanRunner {
         this.metrics = metrics;
     }
 
+    /**
+     * 시작 · 결과 저장에서 예외가 나면 점검이 RUNNING으로 남아 화면이 재시작 정리 때까지 계속 폴링한다.
+     * 그래서 예외를 잡아 새 트랜잭션에서 FAILED로 바꾼다. 이것마저 실패하면(DB가 내려간 경우 등) 재시작 정리(ScanRecovery)가 맡는다
+     */
     public void run(Long scanId, String host) {
+        try {
+            runChecks(scanId, host);
+        } catch (RuntimeException e) {
+            log.error("점검 {} 을(를) 끝내지 못했습니다: {}", scanId, host, e);
+            markFailed(scanId, "점검 결과를 저장하지 못함 (" + e.getClass().getSimpleName() + ")");
+        }
+    }
+
+    private void markFailed(Long scanId, String reason) {
+        try {
+            tx.executeWithoutResult(status -> scans.findById(scanId)
+                    .filter(scan -> scan.getStatus() != ScanStatus.DONE && scan.getStatus() != ScanStatus.FAILED)
+                    .ifPresent(scan -> scan.fail(reason, clock.instant())));
+        } catch (RuntimeException e) {
+            log.error("점검 {} 을(를) FAILED로 바꾸지 못했습니다. 재시작 정리에 맡깁니다", scanId, e);
+        }
+    }
+
+    private void runChecks(Long scanId, String host) {
         tx.executeWithoutResult(status -> scans.findById(scanId).orElseThrow().start());
 
         List<CheckFinding> results = new ArrayList<>();

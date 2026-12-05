@@ -21,6 +21,10 @@ mundansok:
     # 정상 점검은 요청마다 5초 제한이라 몇 분 안에 끝난다. 여러 대로 띄울 때 다른 서버가 돌리는 점검을 건드리지 않게 넉넉히 둔다
     stale-after: 15m
 
+  domain:
+    # 소유 인증이 유효한 기간. 지나면 점검을 요청할 때 TXT 레코드를 다시 확인하고, 없으면 다시 인증해야 한다
+    verification-ttl: 24h
+
 # 운영 지표: health와 prometheus만 연다
 management:
   endpoints:

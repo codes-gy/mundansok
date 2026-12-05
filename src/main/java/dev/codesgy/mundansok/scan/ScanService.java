@@ -62,13 +62,14 @@ public class ScanService {
     /** 점검 기록과, 결과를 볼 때 필요한 조회 토큰 원문. 토큰은 이때 한 번만 돌려준다 */
     public record Requested(Scan scan, String accessToken) {}
 
-    /** 소유 인증된 도메인만, 쿨다운이 지났을 때만 점검을 큐에 넣는다. 실제 점검은 커밋 뒤 별도 스레드에서 돈다 */
+    /**
+     * 소유 인증된 도메인만, 쿨다운이 지났을 때만 점검을 큐에 넣는다. 실제 점검은 커밋 뒤 별도 스레드에서 돈다.
+     * 도메인 행을 잠가 같은 도메인의 동시 요청이 쿨다운 확인을 함께 통과하지 못하게 한다 (뒤 요청은 앞 요청의 커밋을 본 뒤 확인)
+     */
     @Transactional
     public Requested request(Long domainId) {
-        Domain domain = domains.get(domainId);
-        if (!domain.isVerified()) {
-            throw new ApiException(HttpStatus.FORBIDDEN, "DOMAIN_NOT_VERIFIED", "도메인 소유 인증을 먼저 마쳐 주세요");
-        }
+        Domain domain = domains.getForUpdate(domainId);
+        domains.requireVerified(domain);
         scans.findFirstByDomainIdOrderByCreatedAtDesc(domainId).ifPresent(last -> {
             Duration since = Duration.between(last.getCreatedAt(), clock.instant());
             if (since.compareTo(properties.cooldown()) < 0) {
