@@ -1,6 +1,6 @@
 # 0005. 회원 로그인은 이메일 + 비밀번호, BCrypt 해시와 서버 세션(HttpOnly 쿠키) + CSRF 토큰으로 한다
 
-- 상태: 채택
+- 상태: 채택 (로그인 시도 제한 · 메모리 세션 부분은 [ADR 0009](0009-redis-session-and-progressive-login-delay.md), 메일 · 가입 응답 부분은 [ADR 0007](0007-account-mail-and-email-verification.md)로 대체)
 - 날짜: 2026-12-05
 
 ## 맥락
