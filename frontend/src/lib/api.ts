@@ -147,10 +147,8 @@ export function loginPath(next: string) {
   return `/login?next=${encodeURIComponent(next)}`;
 }
 
-/** next 값이 같은 사이트 경로("/..." 이고 "//..." 가 아님)일 때만 쓴다 — 다른 사이트로 넘기는 열린 리다이렉트 방지 */
-export function safeNext(next: string | null) {
-  return next && next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/domains";
-}
+/** 로그인 뒤 돌아갈 곳은 같은 사이트 경로만 (열린 리다이렉트 방지). 구현과 테스트는 nav.ts */
+export { safeNext } from "./nav";
 
 /** 내가 등록한 도메인과 최근 점검 */
 export function listDomains() {
