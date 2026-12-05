@@ -3,6 +3,7 @@ package dev.codesgy.mundansok.scan;
 import dev.codesgy.mundansok.common.ApiException;
 import dev.codesgy.mundansok.config.ScanProperties;
 import dev.codesgy.mundansok.domain.Domain;
+import dev.codesgy.mundansok.domain.DomainOwnership;
 import dev.codesgy.mundansok.domain.DomainService;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -13,6 +14,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import org.slf4j.Logger;
@@ -63,13 +65,16 @@ public class ScanService {
     public record Requested(Scan scan, String accessToken) {}
 
     /**
-     * 소유 인증된 도메인만, 쿨다운이 지났을 때만 점검을 큐에 넣는다. 실제 점검은 커밋 뒤 별도 스레드에서 돈다.
-     * 도메인 행을 잠가 같은 도메인의 동시 요청이 쿨다운 확인을 함께 통과하지 못하게 한다 (뒤 요청은 앞 요청의 커밋을 본 뒤 확인)
+     * 이 회원이 소유 인증한 도메인만, 쿨다운이 지났을 때만 점검을 큐에 넣는다. 실제 점검은 커밋 뒤 별도 스레드에서 돈다.
+     * 도메인 행을 잠가 같은 도메인의 동시 요청이 쿨다운 확인을 함께 통과하지 못하게 한다 (뒤 요청은 앞 요청의 커밋을 본 뒤 확인).
+     * 쿨다운은 회원이 아니라 도메인 단위 — 여러 회원이 인증해도 대상에는 10분에 한 번만 점검이 나간다
      */
     @Transactional
-    public Requested request(Long domainId) {
+    public Requested request(Long domainId, Long memberId) {
+        // 소유 확인(필요하면 DNS 재확인)을 잠금보다 먼저 한다. 잠금부터 잡으면 남의 도메인 id로도 주인의 요청을 기다리게 만들 수 있고,
+        // DNS 조회 시간만큼 행 잠금을 쥐고 있게 된다. 인증 상태는 회원별 행이라 도메인 잠금과 상관없다
+        domains.requireVerified(domains.ownership(domainId, memberId));
         Domain domain = domains.getForUpdate(domainId);
-        domains.requireVerified(domain);
         scans.findFirstByDomainIdOrderByCreatedAtDesc(domainId).ifPresent(last -> {
             Duration since = Duration.between(last.getCreatedAt(), clock.instant());
             if (since.compareTo(properties.cooldown()) < 0) {
@@ -79,7 +84,7 @@ public class ScanService {
         });
 
         String accessToken = newAccessToken();
-        Scan scan = scans.save(new Scan(domainId, clock.instant(), sha256(accessToken)));
+        Scan scan = scans.save(new Scan(domainId, memberId, clock.instant(), sha256(accessToken)));
         Long scanId = scan.getId();
         String host = domain.getName();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
@@ -114,14 +119,32 @@ public class ScanService {
     }
 
     /**
-     * 조회 토큰이 맞을 때만 점검을 돌려준다. 순번 id만 아는 사람이 남의 결과를 차례로 긁어 가지 못하게 하려는 것.
-     * 토큰이 없거나 틀려도 없는 점검과 똑같이 404로 — 어떤 id가 있는지도 알려 주지 않는다
+     * 점검 결과는 두 경우에만 돌려준다 (ADR 0006).
+     * 1. 로그인한 회원이 그 도메인을 소유 인증했다. 유효 기간이 지났으면 TXT를 다시 확인한다(없으면 403 DOMAIN_VERIFICATION_EXPIRED)
+     * 2. 점검을 요청한 회원이 건넨 공유 링크의 조회 토큰이 맞다
+     * 그 밖에는 없는 점검과 똑같이 404로 — 순번 id로 남의 결과를 긁어 가지 못하게, 어떤 id가 있는지도 알려 주지 않는다.
+     * 인증 갱신이 일어날 수 있어 쓰기 트랜잭션으로 돈다
      */
+    @Transactional
+    public Scan get(Long scanId, Long memberId, String accessToken) {
+        Scan scan = scans.findById(scanId).orElseThrow(ScanService::notFound);
+        if (matches(scan.getAccessTokenHash(), accessToken)) return scan;
+
+        Optional<DomainOwnership> ownership = domains.findOwnership(scan.getDomainId(), memberId)
+                .filter(o -> o.getVerifiedAt() != null);
+        if (ownership.isEmpty()) throw notFound();
+        domains.requireVerified(ownership.get());
+        return scan;
+    }
+
+    /** 도메인의 가장 최근 점검 (내 도메인 목록에 보여 줄 것) */
     @Transactional(readOnly = true)
-    public Scan get(Long scanId, String accessToken) {
-        return scans.findById(scanId)
-                .filter(scan -> matches(scan.getAccessTokenHash(), accessToken))
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SCAN_NOT_FOUND", "점검 기록을 찾을 수 없습니다"));
+    public Optional<Scan> latest(Long domainId) {
+        return scans.findFirstByDomainIdOrderByCreatedAtDesc(domainId);
+    }
+
+    private static ApiException notFound() {
+        return new ApiException(HttpStatus.NOT_FOUND, "SCAN_NOT_FOUND", "점검 기록을 찾을 수 없습니다");
     }
 
     @Transactional(readOnly = true)
