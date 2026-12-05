@@ -40,7 +40,7 @@ export function VerifyView() {
       const verified = domain.verified ? domain : await verifyDomain(domain.id);
       setDomain(verified);
       const scan = await requestScan(verified.id);
-      router.push(scanPath(scan.id, verified.name));
+      router.push(scanPath(scan.id, scan.accessToken, verified.name));
     } catch (e) {
       if (e instanceof ApiError && e.code === "VERIFICATION_RECORD_NOT_FOUND") {
         setError({

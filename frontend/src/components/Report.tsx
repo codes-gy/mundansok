@@ -35,7 +35,7 @@ export function Report({ scan, domain }: { scan: ScanResponse; domain: string | 
     setRescanError(null);
     try {
       const next = await requestScan(scan.domainId);
-      router.push(scanPath(next.id, domain ?? ""));
+      router.push(scanPath(next.id, next.accessToken, domain ?? ""));
     } catch (e) {
       setRescanError(e instanceof ApiError ? e.message : "다시 점검하지 못했어요");
       setPending(false);

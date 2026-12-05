@@ -18,10 +18,13 @@
 - 409 `VERIFICATION_RECORD_NOT_FOUND` · 502 `DNS_UNAVAILABLE`
 
 ## POST /api/domains/{id}/scans — 점검 요청
-- 202: `{ "id": 7, "status": "QUEUED", ... }`
+- 202: `{ "id": 7, "status": "QUEUED", ..., "accessToken": "Zm9v…(43자)" }`
+- `accessToken`은 결과 조회 토큰(256비트 난수, base64url). **이 응답에서 한 번만** 주고 서버에는 SHA-256 해시만 남는다 → [ADR 0001](../adr/0001-scan-result-access-token.md)
 - 403 `DOMAIN_NOT_VERIFIED` · 429 `SCAN_COOLDOWN` · 503 `SCAN_QUEUE_FULL`
 
 ## GET /api/scans/{id} — 점검 결과
+- 요청 헤더 `X-Scan-Token: <accessToken>` 필수. 없거나 틀리면 없는 점검과 같은 404 `SCAN_NOT_FOUND`
+- 응답의 `accessToken`은 항상 `null`
 ```json
 {
   "id": 7, "domainId": 1, "status": "DONE", "score": 50,
@@ -39,7 +42,7 @@
 |---|---|---|
 | INVALID_DOMAIN | 400 | 형식 오류 · IP · 내부용 도메인 |
 | INVALID_REQUEST | 400 | 필수 값 누락 |
-| DOMAIN_NOT_FOUND / SCAN_NOT_FOUND | 404 | 없는 리소스 |
+| DOMAIN_NOT_FOUND / SCAN_NOT_FOUND | 404 | 없는 리소스 (점검은 조회 토큰이 없거나 틀린 경우도 포함) |
 | DOMAIN_NOT_VERIFIED | 403 | 소유 인증 전 점검 요청 |
 | VERIFICATION_RECORD_NOT_FOUND | 409 | TXT 레코드에 인증 값 없음 |
 | SCAN_COOLDOWN | 429 | 10분 안 재점검 |

@@ -30,6 +30,8 @@ export type ScanResponse = {
   createdAt: string;
   finishedAt: string | null;
   findings: Finding[];
+  /** 결과 조회 토큰. 점검 요청 응답에만 담기고, 조회 응답에서는 null */
+  accessToken: string | null;
 };
 
 /** 백엔드가 Problem Details 로 돌려준 오류. code 로 화면을 나눈다 */
@@ -85,10 +87,23 @@ export function requestScan(domainId: number) {
   return request<ScanResponse>(`/api/domains/${domainId}/scans`, { method: "POST" });
 }
 
-export function getScan(id: string | number) {
-  return request<ScanResponse>(`/api/scans/${id}`, { cache: "no-store" });
+/** 점검 결과는 요청할 때 받은 조회 토큰이 있어야 볼 수 있다 (docs/adr/0001-scan-result-access-token.md) */
+export function getScan(id: string | number, accessToken: string) {
+  return request<ScanResponse>(`/api/scans/${id}`, {
+    cache: "no-store",
+    headers: { "X-Scan-Token": accessToken },
+  });
 }
 
-export function scanPath(scanId: number, domain: string) {
-  return `/scans/${scanId}?domain=${encodeURIComponent(domain)}`;
+/**
+ * 결과 화면 주소. 조회 토큰은 # 뒤(fragment)에 둔다 — 서버 · 프록시 로그와 Referer 에 실리지 않는다.
+ * 이 주소를 가진 사람은 결과를 볼 수 있으니, 공유할 때는 주의해야 한다
+ */
+export function scanPath(scanId: number, accessToken: string | null, domain: string) {
+  return `/scans/${scanId}?domain=${encodeURIComponent(domain)}#t=${encodeURIComponent(accessToken ?? "")}`;
+}
+
+/** 결과 화면 주소의 # 뒤에서 조회 토큰을 꺼낸다 */
+export function accessTokenFromHash(hash: string) {
+  return new URLSearchParams(hash.replace(/^#/, "")).get("t") ?? "";
 }

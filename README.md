@@ -1,15 +1,32 @@
 # 문단속 (Mundansok)
 
-> 회사 도메인을 넣으면, 공격자가 밖에서 먼저 보게 될 약점을 찾아 쉬운 말로 알려 주는 **외부 노출 점검 서비스**
+> 소유를 인증한 도메인을 **공격 없이** 6가지 항목으로 점검해 점수와 고치는 방법을 알려 주는 외부 노출 점검 서비스 — 백엔드 자동 테스트 82개 통과(2026-12-04 로컬 `./gradlew test`)
 
+회사 도메인을 넣으면, 공격자가 밖에서 먼저 보게 될 약점을 찾아 쉬운 말로 알려 줍니다.
 AI 도구로 공격 정찰이 자동화되면서, 노출된 설정 파일 · 만료된 인증서 · 빠진 보안 헤더 · 위조 가능한 메일 도메인이 빠르게 찾아집니다.
 문단속은 같은 시선으로, **공격 없이** 내 도메인을 점검하고 무엇부터 고칠지 알려 줍니다.
+
+<!-- TODO: 시연 GIF/스크린샷 추가 (도메인 입력 → TXT 인증 → 결과 리포트) -->
+
+## 맡은 부분
+
+<!-- TODO: 실제 담당 범위 확인 필요. 기획 문서(docs/planning/02-team-rnr.md)는 5인 팀 운영을 가정한 역할 분담이다 -->
+기획(헌장 · 요구사항 · 아키텍처 · ERD · API 명세 · 위험 · 협업 규칙)부터 백엔드 · 프론트엔드 · 운영 지표까지 이 저장소에서 진행했습니다. 팀 프로젝트 방식(이슈 · PR · 리뷰)을 전제로 5인 팀 기준 산출물을 작성했습니다 → [docs/planning](docs/planning/README.md)
+
+## 핵심 문제와 해결
+
+| 문제 | 해결 | 결과 |
+|---|---|---|
+| 점검 결과 id가 순번이라, id만 바꿔 부르면 남의 도메인 약점 목록을 모을 수 있었다 | 점검 요청자에게만 256비트 조회 토큰을 주고 해시만 저장, 조회는 `X-Scan-Token` 헤더 필요 · 틀리면 404 ([ADR 0001](docs/adr/0001-scan-result-access-token.md)) | 토큰 없는 조회 200 → 404 ([문제 해결 기록](docs/troubleshooting/scan-result-enumeration.md)) |
+| 점검 대상이 내부망 주소로 풀리면 서버가 내부망을 대신 찌르는 도구(SSRF)가 될 수 있다 | 요청 전 풀리는 모든 IP를 검사해 사설 · 루프백 · 링크 로컬 · CGNAT · ULA면 요청하지 않음, 리다이렉트 안 따라감 (`net/AddressGuard`) | `AddressGuardTest` · 점검별 테스트. DNS 리바인딩은 남은 한계([SECURITY.md](SECURITY.md)) |
+| 메모리 스레드 풀이라 서버가 재시작되면 점검이 QUEUED · RUNNING으로 영원히 남는다 | 시작할 때 오래된 미완료 점검을 FAILED로 정리, 풀이 가득 차면 503으로 거절하고 기록을 지움 ([운영 · 관측성](#운영--관측성)) | `ScanRecoveryTest` · `ScanRejectionTest` |
 
 ## 원칙
 - **내 도메인만** — DNS TXT 레코드로 소유를 인증한 도메인만 점검합니다
 - **공격하지 않고 확인만** — 일반 GET · TLS 연결 · DNS 조회만 합니다
 - **내부망 차단** — 사설 · 루프백 · 링크 로컬 주소로 풀리는 호스트는 요청하지 않습니다
 - **비밀은 저장하지 않음** — 노출 여부와 근거 요약만 남깁니다
+- **결과는 요청한 사람에게만** — 점검 결과는 요청할 때 받은 조회 토큰이 있어야 볼 수 있습니다
 
 ## 점검 항목
 | 점검 | 내용 |
@@ -21,20 +38,57 @@ AI 도구로 공격 정찰이 자동화되면서, 노출된 설정 파일 · 만
 | CORS | 아무 출처나 그대로 허용하는지, 로그인 정보(쿠키)까지 허용하는지 |
 | 메일 위조 방지 | SPF · DMARC |
 
-## 실행
+점수: 100점에서 높음 −20, 보통 −10, 낮음 −3 (최저 0).
+
+## 기술 스택과 고른 이유
+| 기술 | 고른 이유 |
+|---|---|
+| Java 21 · Spring Boot 4.1 · Spring Data JPA | REST API · 트랜잭션 · 비동기 실행 · 지표(actuator)를 한 프레임워크로 |
+| Flyway · PostgreSQL | 스키마를 마이그레이션 파일(`db/migration`)로 관리하고, JPA는 `ddl-auto: validate`로 검증만 |
+| H2 (PostgreSQL 호환 모드) | 기본값. DB를 설치하지 않고 실행 · 테스트 |
+| 외부 접근을 인터페이스 뒤로 (`HttpProbe` · `TlsInspector` · `DnsResolver`) | 테스트가 가짜 구현으로 네트워크 없이 돈다. 외부 접근이 세 곳뿐이라 SSRF 가드를 한곳에서 건다 |
+| 규칙 기반 판정 (AI 아님) | 같은 입력이면 같은 판정이 나와야 한다. AI는 3단계에서 설명에만 쓸 계획 |
+| 메모리 스레드 풀(스레드 4 · 대기열 100) | 점검은 외부 응답 대기가 대부분이라 요청 스레드와 분리. 대신 재시작 정리 · 포화 503이 필요했다 |
+| Next.js 16 (App Router) + rewrites | 브라우저는 같은 출처 `/api`를 부르고 Next.js가 백엔드로 넘겨 CORS 설정이 필요 없다 |
+
+## 구조
+```
+src/main/java/dev/codesgy/mundansok/
+├─ api/      REST 컨트롤러 · Problem Details 오류 응답
+├─ domain/   도메인 등록 · 정규화 · DNS TXT 소유 인증
+├─ scan/     점검 요청(쿨다운 · 조회 토큰) · 비동기 실행 · 점수 · 재시작 정리 · 지표
+├─ check/    점검 항목 하나 = Check 구현 하나 (TLS · HTTPS 전환 · 보안 헤더 · 민감 파일 · CORS · 메일)
+├─ net/      HTTP · TLS · DNS 접근 + AddressGuard(SSRF 방지)
+└─ config/   스레드 풀 · 설정 값 · Clock
+src/main/resources/db/migration/   Flyway 스키마
+frontend/                          Next.js 화면 (frontend/README.md)
+monitoring/                        Prometheus 알림 규칙
+docs/                              기획서 · 기획 산출물 · ADR · 문제 해결 기록
+```
+
+## 실행 방법
 ```bash
 ./gradlew bootRun   # 기본은 메모리 H2
-./gradlew test
 ```
 PostgreSQL: `DATABASE_URL=jdbc:postgresql://... DATABASE_USERNAME=... DATABASE_PASSWORD=... ./gradlew bootRun`
+환경변수 목록: [.env.example](.env.example) (Spring Boot는 `.env`를 자동으로 읽지 않으니 셸 · 실행 환경에 넣으세요)
+
+화면: `cd frontend && npm install && API_BASE_URL=http://localhost:8080 npm run dev` → [frontend/README.md](frontend/README.md)
+
+## 테스트 실행 방법
+```bash
+./gradlew test               # 백엔드 (JDK 21 toolchain, H2 + Flyway, 네트워크는 가짜 구현)
+cd frontend && npm run lint  # 화면
+```
+CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`를 돌립니다.
 
 ## API
 | 메서드 | 경로 | 설명 |
 |---|---|---|
 | POST | `/api/domains` | 도메인 등록, 인증용 TXT 레코드 안내 |
 | POST | `/api/domains/{id}/verify` | 소유 인증 |
-| POST | `/api/domains/{id}/scans` | 점검 요청 (인증된 도메인, 10분에 한 번) |
-| GET | `/api/scans/{id}` | 점수 · 위험도순 결과 |
+| POST | `/api/domains/{id}/scans` | 점검 요청 (인증된 도메인, 10분에 한 번). 응답의 `accessToken`(결과 조회 토큰)은 이때 한 번만 준다 |
+| GET | `/api/scans/{id}` | 점수 · 위험도순 결과. `X-Scan-Token` 헤더 필요(없거나 틀리면 404) |
 
 자세한 명세: [docs/planning/07-api-spec.md](docs/planning/07-api-spec.md)
 
@@ -53,8 +107,13 @@ PostgreSQL: `DATABASE_URL=jdbc:postgresql://... DATABASE_USERNAME=... DATABASE_P
 - **알림 규칙**: [monitoring/prometheus-alerts.yml](monitoring/prometheus-alerts.yml) — 점검별 실패율 · 대기열 80% · 거절 발생 · 재시작 정리(정보) · 점검 멈춤.
   `promtool check rules monitoring/prometheus-alerts.yml`로 검증한다.
 
-## 기획 산출물
-팀 프로젝트 방식(이슈 · PR · 리뷰)으로 진행하기 위해 5인 팀 기준으로 작성했습니다 → [docs/planning](docs/planning/README.md)
+## 알려진 한계와 다음 계획
+- **DNS 리바인딩**: IP 검사 뒤 HTTP · TLS 연결이 이름을 다시 풀어, 그 사이 IP가 바뀌면 검사를 우회할 수 있다 → 검사한 IP로 직접 연결하도록 변경 예정
+- **인증된 도메인은 누구나 점검 요청 가능**: 로그인이 없어 요청자가 도메인 주인인지 확인하지 못한다. 요청한 사람은 그 점검 결과를 볼 수 있다 → 회원 · 팀 단위 도메인 관리(FR-12)와 함께 소유자 확인 ([ADR 0001](docs/adr/0001-scan-result-access-token.md))
+- 결과 링크(토큰 포함)를 가진 사람은 결과를 볼 수 있고, 토큰 만료 · 폐기는 아직 없다
+- 서브도메인 탐색(인증서 투명성 로그)은 범위가 커서 MVP에서 뺐다
+- TLS 1.0/1.1을 서버가 *지원하는지*는 JDK 클라이언트가 막아 확인할 수 없다 — 협상된 버전만 본다
+- 오탐률은 미측정(기획상 테스트 도메인 30개로 측정 예정, [09-risk-ethics](docs/planning/09-risk-ethics.md))
+- 다음 단계: AI 결과 설명(3단계), 정기 점검 · 메일 알림(4단계) — [docs/PLAN.md](docs/PLAN.md)
 
-## 기술
-Java 21 · Spring Boot 4.1 · Spring Data JPA · Flyway · PostgreSQL / Next.js (2단계)
+보안 정책 · 취약점 보고: [SECURITY.md](SECURITY.md) · 라이선스: [MIT](LICENSE)

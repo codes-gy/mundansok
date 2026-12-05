@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ApiError, getScan, type ScanResponse } from "@/lib/api";
+import { accessTokenFromHash, ApiError, getScan, type ScanResponse } from "@/lib/api";
 import { CHECKS } from "@/lib/checks";
 import { AlertIcon } from "./Icons";
 import { Report } from "./Report";
@@ -23,9 +23,12 @@ export function ScanView() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
+    // 조회 토큰은 주소의 # 뒤에만 있다. 토큰이 없거나 틀리면 백엔드가 404 를 준다
+    const accessToken = accessTokenFromHash(window.location.hash);
+
     async function load() {
       try {
-        const result = await getScan(id);
+        const result = await getScan(id, accessToken);
         if (cancelled) return;
         setScan(result);
         setError(null);
