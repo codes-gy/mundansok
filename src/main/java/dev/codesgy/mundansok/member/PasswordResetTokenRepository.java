@@ -20,4 +20,8 @@ public interface PasswordResetTokenRepository extends JpaRepository<PasswordRese
     @Modifying
     @Query("DELETE FROM PasswordResetToken t WHERE t.memberId = :memberId AND t.usedAt IS NULL")
     void deleteUnusedByMemberId(@Param("memberId") Long memberId);
+
+    @Modifying
+    @Query("DELETE FROM PasswordResetToken t WHERE t.memberId = :memberId")
+    void deleteByMemberId(@Param("memberId") Long memberId);
 }

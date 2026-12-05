@@ -8,7 +8,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.session.SessionRegistry;
-import org.springframework.security.core.session.SessionRegistryImpl;
 import org.springframework.security.crypto.factory.PasswordEncoderFactories;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
@@ -35,7 +34,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login",
-                                "/api/auth/password-reset/request", "/api/auth/password-reset/confirm").permitAll()
+                                "/api/auth/password-reset/request", "/api/auth/password-reset/confirm",
+                                "/api/auth/email-verification/confirm").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/csrf").permitAll()
                         // 공유 링크(조회 토큰)로도 열 수 있어서 열어 두고, 권한은 ScanService.get이 본다
                         .requestMatchers(HttpMethod.GET, "/api/scans/*").permitAll()
@@ -86,12 +86,7 @@ public class SecurityConfig {
         return repository;
     }
 
-    @Bean
-    public SessionRegistry sessionRegistry() {
-        return new SessionRegistryImpl();
-    }
-
-    /** 세션이 끝나면 SessionRegistry에서도 지우도록 세션 이벤트를 넘긴다 */
+    /** 세션이 끝나면 SessionRegistry에서도 지우도록 세션 이벤트를 넘긴다 (SessionRegistry 빈은 SessionConfig) */
     @Bean
     public HttpSessionEventPublisher httpSessionEventPublisher() {
         return new HttpSessionEventPublisher();

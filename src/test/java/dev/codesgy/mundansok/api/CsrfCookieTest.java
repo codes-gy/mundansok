@@ -51,6 +51,6 @@ class CsrfCookieTest {
                 .andExpect(jsonPath("$.code").value("CSRF_INVALID"));
         mvc.perform(post("/api/auth/signup").session(new MockHttpSession()).cookie(xsrf).header("X-XSRF-TOKEN", xsrf.getValue())
                         .contentType(MediaType.APPLICATION_JSON).content(body))
-                .andExpect(status().isCreated());
+                .andExpect(status().isAccepted());
     }
 }

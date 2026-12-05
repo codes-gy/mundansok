@@ -8,6 +8,20 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # 서버 여러 대 · Redis 시도 기록 테스트(RedisAttemptStoreTest, MultiServerSessionTest)용. 없으면 그 테스트는 건너뛴다
+    services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    env:
+      MUNDANSOK_TEST_REDIS_HOST: localhost
+      MUNDANSOK_TEST_REDIS_PORT: '6379'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4

@@ -19,4 +19,9 @@ public interface ScanRepository extends JpaRepository<Scan, Long> {
             WHERE s.status IN :unfinished AND s.createdAt < :before""")
     int failUnfinishedBefore(@Param("unfinished") Collection<ScanStatus> unfinished, @Param("before") Instant before,
             @Param("failed") ScanStatus failed, @Param("reason") String reason, @Param("at") Instant at);
+
+    /** 탈퇴한 회원이 요청한 점검: 요청자를 지우고, 그 회원이 만든 공유 링크(조회 토큰)를 끊는다 (ADR 0008) */
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE Scan s SET s.requestedBy = NULL, s.accessTokenHash = NULL WHERE s.requestedBy = :memberId")
+    int anonymizeRequestedBy(@Param("memberId") Long memberId);
 }

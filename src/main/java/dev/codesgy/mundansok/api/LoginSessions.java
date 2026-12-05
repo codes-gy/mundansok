@@ -3,6 +3,7 @@ package dev.codesgy.mundansok.api;
 import dev.codesgy.mundansok.member.MemberPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import java.util.List;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -52,10 +53,20 @@ public class LoginSessions {
         csrfStrategy.onAuthentication(authentication, request, response);
     }
 
-    /** 이 회원의 세션을 모두 만료시킨다. 다음 요청부터 401 */
+    /**
+     * 이 회원의 세션을 모두 만료시킨다. 다음 요청부터 401.
+     * 기본(메모리)은 이 서버의 세션만, redis 프로필에서는 Spring Session 색인으로 모든 서버의 세션을 찾는다 (SessionConfig)
+     */
     public void expireAll(MemberPrincipal member) {
         for (SessionInformation session : sessionRegistry.getAllSessions(member, false)) {
             session.expireNow();
         }
+    }
+
+    /** 지금 요청의 세션을 끝낸다 (탈퇴한 뒤) */
+    public void end(HttpServletRequest request) {
+        HttpSession session = request.getSession(false);
+        if (session != null) session.invalidate();
+        SecurityContextHolder.clearContext();
     }
 }

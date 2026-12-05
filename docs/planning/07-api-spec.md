@@ -2,43 +2,57 @@
 
 공통: JSON, 오류는 RFC 9457 Problem Details + `code`
 
-## 인증 공통 (FR-12) → [ADR 0005](../adr/0005-session-auth-with-bcrypt.md)
-- 로그인 상태는 서버 세션 쿠키(`JSESSIONID`, HttpOnly · SameSite=Lax). 화면은 같은 출처 `/api`를 부르므로 쿠키가 그대로 붙는다
+## 인증 공통 (FR-12) → [ADR 0005](../adr/0005-session-auth-with-bcrypt.md) · [0007](../adr/0007-account-mail-and-email-verification.md) · [0008](../adr/0008-member-withdrawal-data-policy.md) · [0009](../adr/0009-redis-session-and-progressive-login-delay.md)
+- 로그인 상태는 서버 세션 쿠키(기본 `JSESSIONID`, `redis` 프로필은 Spring Session의 `SESSION`. HttpOnly · SameSite=Lax). 화면은 같은 출처 `/api`를 부르므로 쿠키가 그대로 붙는다
+- 도메인 API(`/api/domains/**`)는 로그인 + **이메일 확인**이 필요하다. 확인 전이면 403 `EMAIL_NOT_VERIFIED`
 - `GET` 외 요청은 CSRF 토큰 필요: 응답의 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보낸다. 없거나 틀리면 403 `CSRF_INVALID`. 쿠키가 없으면 `GET /api/auth/csrf`로 받는다
 - 아래 "로그인 필요" API를 로그인 없이 부르면 401 `UNAUTHENTICATED`
-- 로그인 없이 쓸 수 있는 API: `/api/auth/signup` · `login` · `me` · `csrf` · `password-reset/*`, `GET /api/scans/{id}`(공유 링크), `/actuator/health` · `/actuator/prometheus`
+- 로그인 없이 쓸 수 있는 API: `/api/auth/signup` · `login` · `me` · `csrf` · `password-reset/*` · `email-verification/confirm`, `GET /api/scans/{id}`(공유 링크), `/actuator/health` · `/actuator/prometheus`
 
 ## POST /api/auth/signup — 회원가입
 ```json
 // 요청
 { "email": "dev@example.com", "password": "correct-horse-42" }
-// 201 Created (가입하면 바로 로그인된 세션)
-{ "id": 1, "email": "dev@example.com" }
+// 202 Accepted — 이미 가입한 이메일이어도 똑같다. 로그인되지 않는다
+{ "status": "VERIFICATION_SENT" }
 ```
+- 새 이메일이면 회원을 만들고 `<화면 주소>/verify-email#token=<256비트 토큰>` 확인 메일(24시간, 1회용)을 보낸다. 이미 가입한 이메일이면 그 주소로 "이미 가입돼 있어요(로그인 · 재설정 링크)" 메일을 보낸다
+- 같은 이메일로 가는 확인 · 안내 메일은 1시간 3통까지(넘으면 조용히 안 보냄). 같은 IP의 가입 요청은 1시간 10번, 넘으면 429 `SIGNUP_TOO_MANY_REQUESTS` + `Retry-After`
 - 이메일은 앞뒤 공백 제거 · 소문자로 저장. 형식이 틀리면 400 `INVALID_EMAIL`
 - 비밀번호: 10~64자, UTF-8 72바이트 이하, 이메일(앞부분)과 다름, 한 글자 반복 · 흔한 비밀번호 아님. 어기면 400 `WEAK_PASSWORD`
-- 이미 가입한 이메일 409 `EMAIL_TAKEN`
+- (3차까지 있던 409 `EMAIL_TAKEN`은 없앴다 — 가입 여부를 알려 주지 않는다)
 
 ## POST /api/auth/login — 로그인
-- 요청은 가입과 같다. 200 `{ "id", "email" }`, 세션 id를 새로 발급한다
+- 요청은 가입과 같다. 200 `{ "id", "email", "emailVerified" }`, 세션 id를 새로 발급한다. 이메일 확인 전에도 로그인은 된다
 - 401 `INVALID_CREDENTIALS` — 이메일이 없어도 비밀번호가 틀려도 같은 응답
-- 429 `LOGIN_TOO_MANY_ATTEMPTS` — 같은 이메일 15분 안 5번, 같은 IP 15분 안 30번 실패하면 15분 동안(맞는 비밀번호도) 거절
+- 429 `LOGIN_TOO_MANY_ATTEMPTS` + `Retry-After`(초) — 점진적 지연. (이메일, IP) 쌍 5번 · 이메일 전체 20번 · IP 전체 30번까지는 바로, 그 뒤로는 5초부터 두 배씩(최대 15분) 기다려야 다음 시도를 받는다. 기다리는 동안은 맞는 비밀번호도 보지 않는다
+
+## POST /api/auth/email-verification/confirm — 이메일 확인
+- 요청 `{ "token": "..." }` → 204. 로그인하지 않아도 된다
+- 400 `INVALID_VERIFICATION_TOKEN`(없음 · 만료 · 이미 사용)
+
+## POST /api/auth/email-verification/resend — 확인 메일 다시 받기 (로그인 필요)
+- 202. 이미 확인했으면 아무것도 하지 않는다. 같은 이메일 1시간 3통까지
+
+## DELETE /api/auth/me — 탈퇴 (로그인 필요)
+- 요청 `{ "password": "..." }` → 204. 회원 · 소유 인증 · 토큰 삭제, 그 회원이 요청한 점검의 요청자 · 공유 링크 제거, 모든 세션 만료 → [ADR 0008](../adr/0008-member-withdrawal-data-policy.md)
+- 401 `INVALID_CREDENTIALS`(비밀번호 틀림) · 429 `LOGIN_TOO_MANY_ATTEMPTS`
 
 ## POST /api/auth/logout — 로그아웃
 - 204. 세션을 끝낸다
 
 ## GET /api/auth/me — 로그인한 회원
-- 200 `{ "id", "email" }` · 401 `UNAUTHENTICATED`. `XSRF-TOKEN` 쿠키도 함께 준다
+- 200 `{ "id", "email", "emailVerified" }` · 401 `UNAUTHENTICATED`. `XSRF-TOKEN` 쿠키도 함께 준다
 
 ## GET /api/auth/csrf — CSRF 쿠키 받기
 - 204, `XSRF-TOKEN` 쿠키
 
 ## POST /api/auth/password-reset/request — 재설정 링크 요청
 - 요청 `{ "email": "..." }` → 항상 202(가입 여부를 알려 주지 않음). 가입한 이메일이면 `<화면 주소>/reset-password#token=<256비트 토큰>` 링크를 보낸다(30분 유효, 같은 이메일 1시간 3번까지)
-- 메일 발송은 아직 없다. 개발 환경에서 `PASSWORD_RESET_LOG_LINK=true`면 서버 로그에 링크가 남는다
+- 메일은 `MAIL_ENABLED=true`면 SMTP로, 아니면 보내지 않고 로그만 남긴다(`MAIL_LOG_LINKS=true`면 링크 원문까지 — 개발용). 커밋 뒤 별도 스레드로 보낸다
 
 ## POST /api/auth/password-reset/confirm — 새 비밀번호 저장
-- 요청 `{ "token": "...", "password": "..." }` → 204. 그 회원의 기존 세션을 모두 끊는다
+- 요청 `{ "token": "...", "password": "..." }` → 204. 그 회원의 기존 세션을 모두 끊는다. 메일 링크를 썼으니 이메일 확인도 끝난 것으로 본다
 - 400 `INVALID_RESET_TOKEN`(없음 · 만료 · 이미 사용) · 400 `WEAK_PASSWORD`
 
 ## GET /api/domains — 내 도메인 목록 (로그인 필요)
@@ -99,11 +113,13 @@
 | INVALID_EMAIL | 400 | 이메일 형식 오류 |
 | WEAK_PASSWORD | 400 | 비밀번호 정책 위반 |
 | INVALID_RESET_TOKEN | 400 | 재설정 토큰 없음 · 만료 · 이미 사용 |
+| INVALID_VERIFICATION_TOKEN | 400 | 이메일 확인 토큰 없음 · 만료 · 이미 사용 |
 | UNAUTHENTICATED | 401 | 로그인 필요 (세션 없음 · 만료 · 비밀번호 재설정으로 끊김) |
 | INVALID_CREDENTIALS | 401 | 이메일 또는 비밀번호가 맞지 않음 |
 | CSRF_INVALID | 403 | CSRF 토큰 없음 · 틀림 |
-| EMAIL_TAKEN | 409 | 이미 가입한 이메일 |
-| LOGIN_TOO_MANY_ATTEMPTS | 429 | 로그인 실패가 많아 잠시 막음 |
+| EMAIL_NOT_VERIFIED | 403 | 이메일 확인 전 도메인 API 호출 |
+| LOGIN_TOO_MANY_ATTEMPTS | 429 | 로그인 실패가 쌓여 잠시 기다려야 함(`Retry-After`) |
+| SIGNUP_TOO_MANY_REQUESTS | 429 | 같은 IP 가입 요청이 많음(`Retry-After`) |
 | DOMAIN_NOT_FOUND / SCAN_NOT_FOUND | 404 | 없는 리소스, 또는 볼 권한이 없음 (내가 등록하지 않은 도메인, 소유 인증도 맞는 토큰도 없는 점검) |
 | DOMAIN_NOT_VERIFIED | 403 | 소유 인증 전 점검 요청 |
 | DOMAIN_VERIFICATION_EXPIRED | 403 | 인증 유효 기간이 지났고 TXT 레코드도 없음 — 레코드를 다시 넣고 인증 |

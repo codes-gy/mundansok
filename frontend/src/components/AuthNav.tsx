@@ -46,9 +46,9 @@ export function AuthNav() {
   return (
     <nav aria-label="계정" className="nav auth-nav">
       <Link href="/domains">내 도메인</Link>
-      <span className="auth-nav__email" title={member.email}>
+      <Link href="/account" className="auth-nav__email" title={member.email}>
         {member.email}
-      </span>
+      </Link>
       <button type="button" className="link-button" onClick={onLogout}>
         로그아웃
       </button>

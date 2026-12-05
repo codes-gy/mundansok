@@ -5,6 +5,7 @@ import dev.codesgy.mundansok.config.ScanProperties;
 import dev.codesgy.mundansok.domain.Domain;
 import dev.codesgy.mundansok.domain.DomainOwnership;
 import dev.codesgy.mundansok.domain.DomainService;
+import dev.codesgy.mundansok.member.MemberWithdrawn;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -20,6 +21,7 @@ import java.util.concurrent.RejectedExecutionException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.event.EventListener;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -173,5 +175,14 @@ public class ScanService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * 탈퇴한 회원이 요청한 점검 기록은 도메인의 기록이라 남기되(같은 도메인을 인증한 다른 회원이 본다)
+     * 요청자를 지우고 공유 링크를 끊는다 (ADR 0008)
+     */
+    @EventListener
+    public void onWithdrawn(MemberWithdrawn event) {
+        scans.anonymizeRequestedBy(event.memberId());
     }
 }

@@ -18,7 +18,8 @@ export type DomainResponse = {
   lastScan: LastScan | null;
 };
 
-export type Member = { id: number; email: string };
+/** emailVerified가 false면 도메인 기능을 쓸 수 없다 (docs/adr/0007-account-mail-and-email-verification.md) */
+export type Member = { id: number; email: string; emailVerified: boolean };
 
 export type Finding = {
   check: string;
@@ -117,9 +118,26 @@ export async function getMe(): Promise<Member | null> {
   }
 }
 
-/** 가입하면 바로 로그인된다 */
+/**
+ * 가입 요청. 로그인되지 않고 확인 메일만 간다. 이미 가입한 이메일이어도 같은 응답이다(가입 여부를 알려 주지 않는다)
+ */
 export function signup(email: string, password: string) {
-  return request<Member>("/api/auth/signup", { method: "POST", body: JSON.stringify({ email, password }) });
+  return request<{ status: string }>("/api/auth/signup", { method: "POST", body: JSON.stringify({ email, password }) });
+}
+
+/** 확인 메일의 링크(/verify-email#token=...)로 이메일 확인을 끝낸다 */
+export function confirmEmail(token: string) {
+  return request<void>("/api/auth/email-verification/confirm", { method: "POST", body: JSON.stringify({ token }) });
+}
+
+/** 로그인한 회원이 확인 메일을 다시 받는다 */
+export function resendVerification() {
+  return request<void>("/api/auth/email-verification/resend", { method: "POST" });
+}
+
+/** 탈퇴. 비밀번호를 다시 확인한다 (docs/adr/0008-member-withdrawal-data-policy.md) */
+export function withdraw(password: string) {
+  return request<void>("/api/auth/me", { method: "DELETE", body: JSON.stringify({ password }) });
 }
 
 export function login(email: string, password: string) {
