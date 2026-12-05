@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ApiError, type DomainResponse, listDomains, loginPath, scanPath } from "@/lib/api";
+import { ApiError, type DomainResponse, listDomains, loginPath, resendVerification, scanPath } from "@/lib/api";
 import { DomainForm } from "./DomainForm";
 import { SiteHeader } from "./SiteHeader";
 
@@ -16,6 +16,7 @@ export function DomainsView() {
   const router = useRouter();
   const [domains, setDomains] = useState<DomainResponse[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [unverified, setUnverified] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -27,6 +28,10 @@ export function DomainsView() {
         if (cancelled) return;
         if (e instanceof ApiError && e.status === 401) {
           router.replace(loginPath("/domains"));
+          return;
+        }
+        if (e instanceof ApiError && e.code === "EMAIL_NOT_VERIFIED") {
+          setUnverified(true);
           return;
         }
         setError(e instanceof ApiError ? e.message : "도메인 목록을 불러오지 못했어요");
@@ -48,14 +53,14 @@ export function DomainsView() {
           </p>
         </div>
 
-        <DomainForm />
+        {unverified ? <VerifyEmailNotice /> : <DomainForm />}
 
         {error && (
           <p role="alert" className="field__error">
             {error}
           </p>
         )}
-        {!domains && !error && <p className="muted">불러오는 중이에요…</p>}
+        {!domains && !error && !unverified && <p className="muted">불러오는 중이에요…</p>}
         {domains && domains.length === 0 && <p className="muted">아직 등록한 도메인이 없어요.</p>}
 
         {domains && domains.length > 0 && (
@@ -91,5 +96,34 @@ export function DomainsView() {
         )}
       </main>
     </>
+  );
+}
+
+/** 이메일 확인 전: 도메인 기능 대신 확인 메일 안내와 다시 보내기 */
+function VerifyEmailNotice() {
+  const [state, setState] = useState<"idle" | "pending" | "sent" | "error">("idle");
+
+  async function onResend() {
+    setState("pending");
+    try {
+      await resendVerification();
+      setState("sent");
+    } catch {
+      setState("error");
+    }
+  }
+
+  return (
+    <div role="status" className="card auth-notice">
+      <strong>이메일 확인을 마쳐 주세요</strong>
+      <span>가입할 때 보낸 확인 메일의 링크를 누르면 도메인을 등록하고 점검할 수 있어요.</span>
+      {state === "sent" && <span>확인 메일을 다시 보냈어요. 1시간에 3통까지 보낼 수 있어요.</span>}
+      {state === "error" && <span className="field__error">확인 메일을 보내지 못했어요. 잠시 뒤에 다시 시도해 주세요.</span>}
+      <div className="actions">
+        <button type="button" className="button button--outline" onClick={onResend} disabled={state === "pending"}>
+          {state === "pending" ? "보내는 중…" : "확인 메일 다시 받기"}
+        </button>
+      </div>
+    </div>
   );
 }

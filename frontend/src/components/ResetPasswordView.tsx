@@ -88,9 +88,6 @@ function RequestForm() {
           </div>
         </form>
       )}
-      <p className="field__hint">
-        메일 발송 기능은 아직 준비 중이에요. 지금은 개발 환경에서 서버 로그로만 링크를 확인할 수 있어요.
-      </p>
     </>
   );
 }

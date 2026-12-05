@@ -17,7 +17,7 @@ const COPY: Record<Mode, { title: string; lead: string; submit: string; pending:
   },
   signup: {
     title: "가입하기",
-    lead: "이메일과 비밀번호로 가입해요. 가입하면 바로 로그인돼요.",
+    lead: "이메일과 비밀번호로 가입해요. 보내 드리는 확인 메일의 링크를 누르면 가입이 끝나요.",
     submit: "가입하기",
     pending: "가입하는 중…",
   },
@@ -32,6 +32,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [sent, setSent] = useState(false);
   const copy = COPY[mode];
   const otherQuery = params.get("next") ? `?next=${encodeURIComponent(next)}` : "";
 
@@ -44,7 +45,13 @@ export function AuthForm({ mode }: { mode: Mode }) {
     setPending(true);
     setError(null);
     try {
-      await (mode === "login" ? login(email.trim(), password) : signup(email.trim(), password));
+      if (mode === "signup") {
+        await signup(email.trim(), password);
+        setSent(true);
+        setPending(false);
+        return;
+      }
+      await login(email.trim(), password);
       router.push(next);
       router.refresh();
     } catch (e) {
@@ -62,6 +69,18 @@ export function AuthForm({ mode }: { mode: Mode }) {
           <p className="lead">{copy.lead}</p>
         </div>
 
+        {sent ? (
+          <div role="status" className="card auth-notice">
+            <strong>확인 메일을 보냈어요</strong>
+            <span>
+              {email.trim()} 메일함에서 링크를 눌러 가입을 마쳐 주세요. 이미 가입한 이메일이라면 로그인 안내 메일이 가요.
+              메일이 안 보이면 스팸함도 확인해 주세요.
+            </span>
+            <Link href={`/login${otherQuery}`} className="link-button">
+              로그인하러 가기
+            </Link>
+          </div>
+        ) : (
         <form className="auth-form" onSubmit={onSubmit} noValidate>
           <div className="field">
             <label htmlFor="email" className="field__label">
@@ -127,6 +146,7 @@ export function AuthForm({ mode }: { mode: Mode }) {
             )}
           </div>
         </form>
+        )}
       </main>
     </>
   );
