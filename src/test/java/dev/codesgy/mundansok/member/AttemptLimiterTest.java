@@ -64,4 +64,39 @@ class AttemptLimiterTest {
         assertThat(limiter.blockedFor("k")).isEmpty();
         assertThat(limiter.blockedFor("other")).isEmpty();
     }
+
+    @Test
+    void tryAcquire는_확인과_세기를_한_번에_해서_동시에_불러도_한도만큼만_통과시킨다() throws Exception {
+        int threads = 32;
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(threads);
+        java.util.concurrent.CountDownLatch go = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.atomic.AtomicInteger passed = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.List<java.util.concurrent.Future<?>> futures = new java.util.ArrayList<>();
+        for (int i = 0; i < threads; i++) {
+            futures.add(pool.submit(() -> {
+                go.await();
+                if (limiter.tryAcquire("k").isEmpty()) passed.incrementAndGet();
+                return null;
+            }));
+        }
+        go.countDown();
+        for (var future : futures) future.get();
+        pool.shutdown();
+
+        assertThat(passed.get()).isEqualTo(3);
+        assertThat(limiter.tryAcquire("k")).contains(Duration.ofMinutes(15));
+    }
+
+    @Test
+    void release는_미리_센_시도_하나를_되돌린다() {
+        limiter.tryAcquire("k");
+        limiter.tryAcquire("k");
+        limiter.tryAcquire("k");
+        assertThat(limiter.blockedFor("k")).isPresent();
+
+        limiter.release("k");
+        assertThat(limiter.blockedFor("k")).isEmpty();
+        assertThat(limiter.tryAcquire("k")).isEmpty();
+        assertThat(limiter.tryAcquire("k")).isPresent();
+    }
 }

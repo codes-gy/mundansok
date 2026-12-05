@@ -74,7 +74,12 @@ public class MemberService {
         String email = rawEmail == null ? "" : rawEmail.trim().toLowerCase(java.util.Locale.ROOT);
         String emailKey = "email:" + email;
         String ipKey = "ip:" + clientIp;
-        Optional<Duration> blocked = loginByEmail.blockedFor(emailKey).or(() -> loginByIp.blockedFor(ipKey));
+        // 확인과 세기를 한 번에: 동시에 보낸 요청도 한도만큼만 비밀번호 비교까지 간다 (AttemptLimiter.tryAcquire)
+        Optional<Duration> blocked = loginByEmail.tryAcquire(emailKey);
+        if (blocked.isEmpty()) {
+            blocked = loginByIp.tryAcquire(ipKey);
+            if (blocked.isPresent()) loginByEmail.release(emailKey);
+        }
         if (blocked.isPresent()) {
             long minutes = blocked.get().toMinutes() + 1;
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "LOGIN_TOO_MANY_ATTEMPTS",
@@ -85,11 +90,11 @@ public class MemberService {
         String hash = member.map(Member::getPasswordHash).orElse(dummyHash);
         boolean matches = password != null && passwordEncoder.matches(password, hash);
         if (member.isEmpty() || !matches) {
-            loginByEmail.recordFailure(emailKey);
-            loginByIp.recordFailure(ipKey);
+            // 실패는 tryAcquire에서 이미 셌다
             throw new ApiException(HttpStatus.UNAUTHORIZED, "INVALID_CREDENTIALS", "이메일 또는 비밀번호가 맞지 않아요");
         }
         loginByEmail.reset(emailKey);
+        loginByIp.release(ipKey);
         return member.get().toPrincipal();
     }
 
@@ -106,8 +111,7 @@ public class MemberService {
     public void requestPasswordReset(String rawEmail) {
         String email = EmailAddresses.normalize(rawEmail);
         String key = "reset:" + email;
-        if (resetByEmail.blockedFor(key).isPresent()) return;
-        resetByEmail.recordFailure(key);
+        if (resetByEmail.tryAcquire(key).isPresent()) return;
 
         members.findByEmail(email).ifPresent(member -> {
             resetTokens.deleteUnusedByMemberId(member.getId());
@@ -127,18 +131,23 @@ public class MemberService {
         PasswordResetToken reset = (token == null || token.isBlank() ? Optional.<PasswordResetToken>empty()
                 : resetTokens.findByTokenHash(sha256(token)))
                 .filter(t -> t.usableAt(now))
-                .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN",
-                        "재설정 링크가 만료됐거나 이미 사용됐어요. 다시 요청해 주세요"));
+                .orElseThrow(MemberService::invalidResetToken);
         Member member = members.findById(reset.getMemberId())
                 .orElseThrow(() -> new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN", "재설정 링크가 올바르지 않아요"));
         PasswordPolicy.check(newPassword, member.getEmail());
 
+        // "쓸 수 있나 확인 → 사용 표시"를 나누면 같은 토큰으로 동시에 보낸 요청이 모두 확인을 통과한다.
+        // 아직 안 쓴 토큰일 때만 바꾸는 조건부 UPDATE로 한 요청만 차지하게 한다 (뒤 요청은 앞 요청이 커밋한 뒤 0행)
+        if (resetTokens.markUsedIfUnused(reset.getId(), now) == 0) throw invalidResetToken();
         member.changePassword(passwordEncoder.encode(newPassword), now);
-        reset.markUsed(now);
         resetTokens.deleteUnusedByMemberId(member.getId());
         // 메일함에 접근할 수 있는 주인이 바꾼 것이니 잠금도 풀어 준다
         loginByEmail.reset("email:" + member.getEmail());
         return member.toPrincipal();
+    }
+
+    private static ApiException invalidResetToken() {
+        return new ApiException(HttpStatus.BAD_REQUEST, "INVALID_RESET_TOKEN", "재설정 링크가 만료됐거나 이미 사용됐어요. 다시 요청해 주세요");
     }
 
     private static ApiException emailTaken() {
