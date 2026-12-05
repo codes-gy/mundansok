@@ -71,8 +71,10 @@ public class ScanService {
      */
     @Transactional
     public Requested request(Long domainId, Long memberId) {
-        Domain domain = domains.getForUpdate(domainId);
+        // 소유 확인(필요하면 DNS 재확인)을 잠금보다 먼저 한다. 잠금부터 잡으면 남의 도메인 id로도 주인의 요청을 기다리게 만들 수 있고,
+        // DNS 조회 시간만큼 행 잠금을 쥐고 있게 된다. 인증 상태는 회원별 행이라 도메인 잠금과 상관없다
         domains.requireVerified(domains.ownership(domainId, memberId));
+        Domain domain = domains.getForUpdate(domainId);
         scans.findFirstByDomainIdOrderByCreatedAtDesc(domainId).ifPresent(last -> {
             Duration since = Duration.between(last.getCreatedAt(), clock.instant());
             if (since.compareTo(properties.cooldown()) < 0) {
