@@ -32,12 +32,20 @@ public class Scan {
 
     private Instant finishedAt;
 
+    /** 결과 조회 토큰(공유 링크)의 SHA-256(hex). null이면 토큰으로는 조회할 수 없다(회원 기능 전 점검) */
+    private String accessTokenHash;
+
+    /** 점검을 요청한 회원. 회원 기능 전에 만든 점검은 null */
+    private Long requestedBy;
+
     protected Scan() {}
 
-    public Scan(Long domainId, Instant createdAt) {
+    public Scan(Long domainId, Long requestedBy, Instant createdAt, String accessTokenHash) {
         this.domainId = domainId;
+        this.requestedBy = requestedBy;
         this.status = ScanStatus.QUEUED;
         this.createdAt = createdAt;
+        this.accessTokenHash = accessTokenHash;
     }
 
     void start() {
@@ -82,5 +90,13 @@ public class Scan {
 
     public Instant getFinishedAt() {
         return finishedAt;
+    }
+
+    public Long getRequestedBy() {
+        return requestedBy;
+    }
+
+    String getAccessTokenHash() {
+        return accessTokenHash;
     }
 }

@@ -7,7 +7,10 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import java.time.Instant;
 
-/** 점검 대상 도메인. 소유 인증(verifiedAt)이 있어야 점검할 수 있다 */
+/**
+ * 점검 대상 도메인(호스트 이름 하나에 한 행). 점검 기록 · 쿨다운은 도메인에 붙는다.
+ * 소유 인증은 회원마다 따로 한다 → DomainOwnership
+ */
 @Entity
 public class Domain {
 
@@ -19,37 +22,18 @@ public class Domain {
     private String name;
 
     @Column(nullable = false)
-    private String verificationToken;
-
-    private Instant verifiedAt;
-
-    @Column(nullable = false)
     private Instant createdAt;
 
     protected Domain() {}
 
-    public Domain(String name, String verificationToken, Instant createdAt) {
+    public Domain(String name, Instant createdAt) {
         this.name = name;
-        this.verificationToken = verificationToken;
         this.createdAt = createdAt;
     }
 
-    /** 소유 인증 TXT 레코드를 둘 이름 */
+    /** 소유 인증 TXT 레코드를 둘 이름. 같은 이름에 회원마다 다른 값을 넣는다 */
     public String verificationRecordName() {
         return "_mundansok-verify." + name;
-    }
-
-    /** 소유 인증 TXT 레코드에 넣을 값 */
-    public String verificationRecordValue() {
-        return "mundansok-verify=" + verificationToken;
-    }
-
-    public boolean isVerified() {
-        return verifiedAt != null;
-    }
-
-    void markVerified(Instant at) {
-        this.verifiedAt = at;
     }
 
     public Long getId() {
@@ -58,10 +42,6 @@ public class Domain {
 
     public String getName() {
         return name;
-    }
-
-    public Instant getVerifiedAt() {
-        return verifiedAt;
     }
 
     public Instant getCreatedAt() {

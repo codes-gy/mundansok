@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { AuthNav } from "./AuthNav";
 import { CheckIcon, LockIcon } from "./Icons";
 
 type Props = {
@@ -16,15 +17,18 @@ export function SiteHeader({ domain, verified, children }: Props) {
           <LockIcon size={28} className="brand__icon" />
           문단속
         </Link>
-        {domain ? (
-          <span className="site-header__domain">
-            {verified && <CheckIcon size={16} className="text-accent" />}
-            {domain}
-            {verified && " · 인증됨"}
-          </span>
-        ) : (
-          children
-        )}
+        <div className="site-header__right">
+          {domain ? (
+            <span className="site-header__domain">
+              {verified && <CheckIcon size={16} className="text-accent" />}
+              {domain}
+              {verified && " · 인증됨"}
+            </span>
+          ) : (
+            children
+          )}
+          <AuthNav />
+        </div>
       </div>
     </header>
   );

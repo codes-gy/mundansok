@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ApiError, getScan, type ScanResponse } from "@/lib/api";
+import { accessTokenFromHash, ApiError, getScan, type ScanResponse } from "@/lib/api";
 import { CHECKS } from "@/lib/checks";
 import { AlertIcon } from "./Icons";
 import { Report } from "./Report";
@@ -23,9 +23,13 @@ export function ScanView() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
+    // 공유 링크의 조회 토큰은 주소의 # 뒤에만 있다. 토큰이 없으면 로그인한 소유자인지로 본다.
+    // 둘 다 아니면 백엔드가 404 를 준다
+    const accessToken = accessTokenFromHash(window.location.hash);
+
     async function load() {
       try {
-        const result = await getScan(id);
+        const result = await getScan(id, accessToken);
         if (cancelled) return;
         setScan(result);
         setError(null);
@@ -34,9 +38,13 @@ export function ScanView() {
         }
       } catch (e) {
         if (cancelled) return;
-        setError(e instanceof ApiError ? e.message : "결과를 불러오지 못했어요");
-        // 찾을 수 없는 점검은 다시 불러와도 같다
-        if (!(e instanceof ApiError && e.status === 404)) {
+        if (e instanceof ApiError && e.status === 404 && !accessToken) {
+          setError("결과를 볼 수 없어요. 이 도메인을 소유 인증한 계정으로 로그인하거나, 공유 링크로 열어 주세요");
+        } else {
+          setError(e instanceof ApiError ? e.message : "결과를 불러오지 못했어요");
+        }
+        // 찾을 수 없는 점검 · 권한 없음(인증 만료 등)은 다시 불러와도 같다
+        if (!(e instanceof ApiError && e.status >= 400 && e.status < 500)) {
           timer = setTimeout(load, POLL_MS * 2);
         }
       }

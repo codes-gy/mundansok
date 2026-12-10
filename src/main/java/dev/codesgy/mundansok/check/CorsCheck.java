@@ -30,11 +30,14 @@ public class CorsCheck implements Check {
 
     @Override
     public List<CheckFinding> run(String host) {
+        String url = "https://" + host + "/";
         HttpResult page;
         try {
-            page = probe.get("https://" + host + "/", Map.of("Origin", PROBE_ORIGIN));
+            page = probe.get(url, Map.of("Origin", PROBE_ORIGIN));
         } catch (UncheckedIOException e) {
-            return List.of(); // HTTPS 연결 문제는 TLS 점검에서 알린다
+            // 연결 원인은 TLS 점검이 알린다. 여기서는 빈 결과(= 문제 없음)로 보이지 않게 확인하지 못했다고 남긴다
+            return List.of(new CheckFinding(id(), Severity.INFO, "CORS 설정을 확인하지 못함",
+                    url + " 에 연결하지 못했습니다 — " + e.getMessage(), "HTTPS로 접속되는지 확인한 뒤 다시 점검해 주세요"));
         }
         if (!page.header("access-control-allow-origin").map(PROBE_ORIGIN::equals).orElse(false)) {
             return List.of();

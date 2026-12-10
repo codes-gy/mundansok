@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ApiError, requestScan, type ScanResponse, type Severity, scanPath } from "@/lib/api";
-import { CHECKS, checkLabel, SCAN_COOLDOWN_MINUTES, SEVERITIES, SEVERITY_INFO } from "@/lib/checks";
-import { CheckIcon } from "./Icons";
+import { CHECKS, checkLabel, isUnchecked, SCAN_COOLDOWN_MINUTES, SEVERITIES, SEVERITY_INFO } from "@/lib/checks";
+import { AlertIcon, CheckIcon } from "./Icons";
 
 type Filter = "ALL" | Severity;
 
@@ -24,7 +24,9 @@ export function Report({ scan, domain }: { scan: ScanResponse; domain: string | 
     SEVERITIES.map((severity) => [severity, findings.filter((f) => f.severity === severity).length]),
   ) as Record<Severity, number>;
   const problems = findings.filter((f) => f.severity !== "INFO").length;
+  // 결과가 하나도 없는 점검만 "문제 없음". 확인하지 못한 점검(INFO)은 따로 보여 준다
   const passed = CHECKS.filter((check) => !findings.some((f) => f.check === check.id));
+  const unchecked = CHECKS.filter((check) => findings.some((f) => f.check === check.id && isUnchecked(f)));
   const shown = filter === "ALL" ? findings : findings.filter((f) => f.severity === filter);
 
   const minutesSince = (openedAt - new Date(scan.createdAt).getTime()) / 60000;
@@ -35,7 +37,7 @@ export function Report({ scan, domain }: { scan: ScanResponse; domain: string | 
     setRescanError(null);
     try {
       const next = await requestScan(scan.domainId);
-      router.push(scanPath(next.id, domain ?? ""));
+      router.push(scanPath(next.id, next.accessToken, domain ?? ""));
     } catch (e) {
       setRescanError(e instanceof ApiError ? e.message : "다시 점검하지 못했어요");
       setPending(false);
@@ -49,7 +51,11 @@ export function Report({ scan, domain }: { scan: ScanResponse; domain: string | 
           <p className="report-head__meta">
             점검 결과 · {dateFormat.format(new Date(scan.finishedAt ?? scan.createdAt))}
           </p>
-          <h1 className="title">{problems > 0 ? `고칠 곳이 ${problems}군데 있어요` : "고칠 곳을 찾지 못했어요"}</h1>
+          <h1 className="title">{problems > 0
+              ? `고칠 곳이 ${problems}군데 있어요`
+              : unchecked.length > 0
+                ? "확인하지 못한 항목이 있어요"
+                : "고칠 곳을 찾지 못했어요"}</h1>
         </div>
         <div className="rescan">
           <button type="button" className="button" onClick={rescan} disabled={pending || coolingDown}>
@@ -87,6 +93,12 @@ export function Report({ scan, domain }: { scan: ScanResponse; domain: string | 
             <p className="passed">
               <CheckIcon size={18} className="text-accent" />
               문제 없음: <strong>{passed.map((check) => check.label).join(", ")}</strong>
+            </p>
+          )}
+          {unchecked.length > 0 && (
+            <p className="passed">
+              <AlertIcon size={18} />
+              확인하지 못함: <strong>{unchecked.map((check) => check.label).join(", ")}</strong>
             </p>
           )}
         </div>

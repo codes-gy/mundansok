@@ -30,6 +30,16 @@ class SecurityHeaderCheckTest {
     }
 
     @Test
+    void 연결이_안_되면_문제_없음이_아니라_확인하지_못함으로_남긴다() {
+        probe.unreachable("https://example.com/");
+        assertThat(check.run("example.com")).singleElement().satisfies(f -> {
+            assertThat(f.title()).isEqualTo("보안 헤더를 확인하지 못함");
+            assertThat(f.severity()).isEqualTo(Severity.INFO);
+            assertThat(f.detail()).contains("https://example.com/");
+        });
+    }
+
+    @Test
     void 헤더가_하나도_없으면_다섯_가지를_알린다() {
         probe.respond("https://example.com/", 200, Map.of(), "<html>");
         assertThat(check.run("example.com")).extracting(CheckFinding::title).containsExactly(
