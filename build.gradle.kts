@@ -37,7 +37,7 @@ dependencies {
 	testImplementation("org.springframework.boot:spring-boot-starter-security-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-validation-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
-	testImplementation("com.icegreen:greenmail-junit5:2.1.3")
+	testImplementation("com.icegreen:greenmail-junit5:2.1.17")
 	testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
