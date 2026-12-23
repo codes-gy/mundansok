@@ -28,7 +28,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
       - run: ./gradlew test
 
   # 화면 코드가 깨져도 PR이 통과하지 않게 lint · 타입 검사 · 빌드를 돌린다
