@@ -8,6 +8,7 @@
 - `GET` 외 요청은 CSRF 토큰 필요: 응답의 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 보낸다. 없거나 틀리면 403 `CSRF_INVALID`. 쿠키가 없으면 `GET /api/auth/csrf`로 받는다
 - 아래 "로그인 필요" API를 로그인 없이 부르면 401 `UNAUTHENTICATED`
 - 로그인 없이 쓸 수 있는 API: `/api/auth/signup` · `login` · `me` · `csrf` · `password-reset/*` · `email-verification/confirm`, `GET /api/scans/{id}`(공유 링크), `/actuator/health` · `/actuator/prometheus`
+- 알림 메일 수신 거부 `POST /api/scan-alerts/unsubscribe`도 로그인 없이 쓴다(CSRF 토큰은 필요)
 
 ## POST /api/auth/signup — 회원가입
 ```json
@@ -65,7 +66,8 @@
 // 201 Created
 {
   "id": 1, "name": "shop.example.com", "verified": false, "verifiedAt": null,
-  "verification": { "type": "TXT", "name": "_mundansok-verify.shop.example.com", "value": "mundansok-verify=3f9c…" }
+  "verification": { "type": "TXT", "name": "_mundansok-verify.shop.example.com", "value": "mundansok-verify=3f9c…" },
+  "weeklyScan": false, "nextAutoScanAt": null
 }
 ```
 - 인증 값은 **회원마다 다르다**. 같은 회원이 다시 등록하면 같은 값, 다른 회원이 같은 도메인을 등록하면 같은 `id`에 다른 값 → [ADR 0006](../adr/0006-per-member-domain-ownership.md)
@@ -90,13 +92,25 @@
 {
   "domainId": 1, "name": "shop.example.com",
   "scans": [
-    { "id": 9, "status": "DONE", "score": 87, "createdAt": "2026-12-08T01:00:00Z", "finishedAt": "2026-12-08T01:00:09Z" },
-    { "id": 7, "status": "FAILED", "score": null, "createdAt": "2026-12-01T01:00:00Z", "finishedAt": "2026-12-01T01:00:02Z" }
+    { "id": 9, "status": "DONE", "score": 87, "scheduled": true, "createdAt": "2026-12-08T01:00:00Z", "finishedAt": "2026-12-08T01:00:09Z" },
+    { "id": 7, "status": "FAILED", "score": null, "scheduled": false, "createdAt": "2026-12-01T01:00:00Z", "finishedAt": "2026-12-01T01:00:02Z" }
   ]
 }
 ```
+- `scheduled`가 `true`면 매주 자동 점검이다
 - 최근 점검부터 100건까지. 누가 요청했는지는 담지 않는다(같은 도메인을 인증한 다른 회원의 점검도 함께 보인다)
 - 권한과 오류는 점검 요청과 같다: 404 `DOMAIN_NOT_FOUND`, 403 `DOMAIN_NOT_VERIFIED`, 403 `DOMAIN_VERIFICATION_EXPIRED`, 502 `DNS_UNAVAILABLE`
+
+## PUT /api/domains/{id}/weekly-scan: 매주 자동 점검과 메일 알림 (로그인 필요)
+- 요청 `{ "enabled": true }`, 200: 도메인 응답(`lastScan`은 `null`). 기본은 꺼짐이고 회원마다 따로 켠다([ADR 0011](../adr/0011-weekly-scan-and-alert-mail.md))
+- 켜면 곧 점검하고 그 뒤 7일마다 한다. 이미 예약이 있으면 앞당기지 않는다
+- 켤 때의 권한과 오류는 점검 요청과 같다: 404 `DOMAIN_NOT_FOUND`, 403 `DOMAIN_NOT_VERIFIED`, 403 `DOMAIN_VERIFICATION_EXPIRED`, 502 `DNS_UNAVAILABLE`. 끌 때는 인증이 만료돼도 된다
+- 도메인 응답에는 `weeklyScan`과 `nextAutoScanAt`(켜지 않았으면 `null`)이 있다
+
+## POST /api/scan-alerts/unsubscribe: 알림 메일 수신 거부
+- 요청 `{ "token": "..." }`, 200 `{ "domain": "shop.example.com" }`. 로그인하지 않아도 된다. 메일의 `<화면 주소>/unsubscribe#token=...`에서 버튼을 눌러야 부른다
+- 메일을 받은 회원의 그 도메인만 끈다. 여러 번 불러도 같다
+- 400 `INVALID_UNSUBSCRIBE_TOKEN`(없는 토큰)
 
 ## GET /api/scans/{id} — 점검 결과
 - 볼 수 있는 경우: (1) 로그인한 회원이 그 도메인을 소유 인증했다 — 토큰 필요 없음, 또는 (2) 요청 헤더 `X-Scan-Token: <accessToken>`(공유 링크)이 맞다
@@ -127,6 +141,7 @@
 | WEAK_PASSWORD | 400 | 비밀번호 정책 위반 |
 | INVALID_RESET_TOKEN | 400 | 재설정 토큰 없음 · 만료 · 이미 사용 |
 | INVALID_VERIFICATION_TOKEN | 400 | 이메일 확인 토큰 없음 · 만료 · 이미 사용 |
+| INVALID_UNSUBSCRIBE_TOKEN | 400 | 수신 거부 토큰이 맞지 않음 |
 | UNAUTHENTICATED | 401 | 로그인 필요 (세션 없음 · 만료 · 비밀번호 재설정으로 끊김) |
 | INVALID_CREDENTIALS | 401 | 이메일 또는 비밀번호가 맞지 않음 |
 | CSRF_INVALID | 403 | CSRF 토큰 없음 · 틀림 |
