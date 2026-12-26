@@ -78,7 +78,11 @@ export function DomainsView() {
                     ? `최근 점검 · ${dateFormat.format(new Date(domain.lastScan.createdAt))} · ${SCAN_STATUS_LABEL[domain.lastScan.status]}${
                         domain.lastScan.score !== null ? ` · ${domain.lastScan.score}점` : ""
                       }`
-                    : "아직 점검하지 않았어요"}
+                    : domain.verified
+                      ? "아직 점검하지 않았어요"
+                      : domain.verifiedAt
+                        ? "인증 유효 기간이 지났어요. 점검 이력을 열면 TXT 레코드를 다시 확인하고, 남아 있으면 바로 볼 수 있어요."
+                        : "소유 인증을 마치면 점검하고 결과를 볼 수 있어요"}
                 </p>
                 <WeeklyScanToggle domain={domain} />
                 <div className="actions">
@@ -87,7 +91,8 @@ export function DomainsView() {
                       결과 보기
                     </Link>
                   )}
-                  {domain.verified && domain.lastScan && (
+                  {/* 만료된 회원도 이력을 열면 서버가 TXT를 다시 확인해, 레코드가 남아 있으면 인증을 갱신한다 */}
+                  {(domain.lastScan || (!domain.verified && domain.verifiedAt)) && (
                     <Link href={`/domains/${domain.id}`} className="button button--outline">
                       점검 이력
                     </Link>
