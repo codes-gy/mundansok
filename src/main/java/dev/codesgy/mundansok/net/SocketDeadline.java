@@ -32,8 +32,9 @@ final class SocketDeadline implements AutoCloseable {
         }, limit.toMillis(), TimeUnit.MILLISECONDS);
     }
 
-    static SocketDeadline start(Socket socket, Duration limit) {
-        return new SocketDeadline(socket, limit);
+    /** @param startedNanos 연결을 시작한 System.nanoTime(). 연결에 쓴 시간도 제한에 넣는다 */
+    static SocketDeadline since(long startedNanos, Socket socket, Duration limit) {
+        return new SocketDeadline(socket, limit.minusNanos(System.nanoTime() - startedNanos));
     }
 
     /** 시간 제한 때문에 끊긴 것이면 그렇게 알 수 있는 예외로 바꾼다 */

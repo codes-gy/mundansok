@@ -21,6 +21,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.locks.LockSupport;
 import javax.net.ssl.ExtendedSSLSession;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SNIHostName;
@@ -154,15 +155,18 @@ class PinnedTlsTest {
                     // 클라이언트가 끊으면 끝난다
                 }
             });
+            // 연결에만 0.8초를 쓴다. 이 시간도 제한(1초)에 들어가야 한다
             JdkHttpProbe probe = new JdkHttpProbe(PROPERTIES, new AddressGuard(host -> new InetAddress[] {ip("203.0.113.10")}),
-                    (address, timeout) -> SocketConnector.DIRECT.connect(
-                            new InetSocketAddress(InetAddress.getLoopbackAddress(), slow.getLocalPort()), timeout),
-                    tls.getSocketFactory());
+                    (address, timeout) -> {
+                        LockSupport.parkNanos(Duration.ofMillis(800).toNanos());
+                        return SocketConnector.DIRECT.connect(
+                                new InetSocketAddress(InetAddress.getLoopbackAddress(), slow.getLocalPort()), timeout);
+                    }, tls.getSocketFactory());
 
             long started = System.nanoTime();
             assertThatThrownBy(() -> probe.get("http://slow.example.com/", Map.of()))
                     .isInstanceOf(UncheckedIOException.class).hasCauseInstanceOf(SocketTimeoutException.class);
-            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofSeconds(5));
+            assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1600));
         }
     }
 }

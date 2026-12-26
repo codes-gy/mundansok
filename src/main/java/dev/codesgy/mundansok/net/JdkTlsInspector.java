@@ -65,9 +65,10 @@ public class JdkTlsInspector implements TlsInspector {
 
     private TlsInfo handshake(InetAddress address, String host, SSLContext context, boolean verifyHostname) throws IOException {
         int timeout = (int) properties.httpTimeout().toMillis();
+        long started = System.nanoTime();
         // 이름이 아닌 검사한 IP로 연결한다. new InetSocketAddress(host, 443)는 이름을 다시 풀어 리바인딩에 뚫린다
         try (Socket raw = connector.connect(new InetSocketAddress(address, 443), timeout);
-                SocketDeadline deadline = SocketDeadline.start(raw, properties.httpTimeout())) {
+                SocketDeadline deadline = SocketDeadline.since(started, raw, properties.httpTimeout())) {
             raw.setSoTimeout(timeout);
             try (SSLSocket socket = (SSLSocket) context.getSocketFactory().createSocket(raw, host, 443, false)) {
                 SSLParameters parameters = socket.getSSLParameters();

@@ -72,8 +72,9 @@ public class JdkHttpProbe implements HttpProbe {
         InetAddress address = guard.resolvePublic(host);
         int timeoutMillis = (int) properties.httpTimeout().toMillis();
 
+        long started = System.nanoTime();
         try (Socket raw = connector.connect(new InetSocketAddress(address, port), timeoutMillis);
-                SocketDeadline deadline = SocketDeadline.start(raw, properties.httpTimeout())) {
+                SocketDeadline deadline = SocketDeadline.since(started, raw, properties.httpTimeout())) {
             raw.setSoTimeout(timeoutMillis);
             try {
                 Socket socket = tls ? startTls(raw, host, port) : raw;
