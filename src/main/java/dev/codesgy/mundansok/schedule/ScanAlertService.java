@@ -93,7 +93,12 @@ public class ScanAlertService {
     /** 아직 따지지 않은 자동 점검마다 받을 회원 수만큼 알림을 만든다 */
     public void createAlerts() {
         for (Long scanId : scans.findIdsAwaitingAlertCheck(ScanStatus.DONE, BATCH)) {
-            tx.executeWithoutResult(status -> createAlerts(scanId));
+            try {
+                tx.executeWithoutResult(status -> createAlerts(scanId));
+            } catch (RuntimeException e) {
+                // 한 점검이 계속 실패해도 뒤 점검의 알림은 막지 않는다
+                log.error("점검의 알림을 만들지 못했습니다. 다음 차례에 다시 합니다: scanId={}", scanId, e);
+            }
         }
     }
 
@@ -129,11 +134,19 @@ public class ScanAlertService {
     /** 보낼 차례인 알림을 하나씩 맡아 보낸다 */
     public void sendAlerts() {
         for (Long alertId : alerts.findDueIds(clock.instant(), BATCH)) {
-            String token = newToken();
-            Integer claimed = tx.execute(status -> alerts.claim(alertId, sha256(token), clock.instant()));
-            if (claimed == null || claimed == 0) continue; // 다른 서버가 맡았다
-            send(alertId, token);
+            try {
+                claimAndSend(alertId);
+            } catch (RuntimeException e) {
+                log.error("점검 알림을 처리하지 못했습니다: alertId={}", alertId, e);
+            }
         }
+    }
+
+    private void claimAndSend(Long alertId) {
+        String token = newToken();
+        Integer claimed = tx.execute(status -> alerts.claim(alertId, sha256(token), clock.instant()));
+        if (claimed == null || claimed == 0) return; // 다른 서버가 맡았다
+        send(alertId, token);
     }
 
     private record Letter(String email, ScanAlertMail mail) {}
@@ -147,9 +160,9 @@ public class ScanAlertService {
         }
         try {
             mailer.sendScanAlert(letter.get().email(), letter.get().mail());
-        } catch (MailException e) {
+        } catch (RuntimeException e) {
             update(alertId, alert -> {
-                if (SmtpAccountMailer.neverDelivered(e) && alert.getAttempts() < MAX_ATTEMPTS) {
+                if (e instanceof MailException failure && SmtpAccountMailer.neverDelivered(failure) && alert.getAttempts() < MAX_ATTEMPTS) {
                     alert.retryAt(clock.instant().plus(properties.mailRetryAfter()));
                 } else {
                     alert.failed();

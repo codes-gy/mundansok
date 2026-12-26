@@ -333,6 +333,31 @@ class WeeklyScanTest {
     }
 
     @Test
+    void 한_점검의_알림을_만들지_못해도_다음_점검의_알림은_만든다() throws Exception {
+        weekly(owner, true);
+        Long broken = finished(Duration.ofDays(7), "Git 저장소 노출");
+        // 이미 알림이 있으면 유니크 제약에 걸려 이 점검만 계속 실패한다
+        jdbc.update("INSERT INTO scan_alert (scan_id, member_id, status, attempts, next_attempt_at, created_at)"
+                + " VALUES (?, ?, 'SENT', 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)", broken, owner);
+        Long next = finished(Duration.ZERO, "환경 변수 파일(.env) 노출");
+        alerts.createAlerts();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM scan_alert WHERE scan_id = ?", Integer.class, next)).isEqualTo(1);
+    }
+
+    @Test
+    void 한_통이_예상하지_못한_오류로_실패해도_나머지를_보낸다() throws Exception {
+        weekly(owner, true);
+        String otherEmail = "other-" + email;
+        Long other = Members.create(jdbc, otherEmail);
+        TestRows.verifiedDomain(jdbc, name, other);
+        weekly(other, true);
+        finished(Duration.ZERO, "Git 저장소 노출");
+        mailer.failWith(new IllegalStateException("예상하지 못한 오류"));
+        notifyAlerts();
+        assertThat(jdbc.queryForList("SELECT status FROM scan_alert", String.class)).containsExactly("FAILED", "FAILED");
+    }
+
+    @Test
     void 보내기_전에_끄면_보내지_않는다() throws Exception {
         weekly(owner, true);
         finished(Duration.ZERO, "Git 저장소 노출");
