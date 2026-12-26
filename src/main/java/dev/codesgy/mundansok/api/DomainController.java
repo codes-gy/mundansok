@@ -37,7 +37,7 @@ public class DomainController {
 
     public record RegisterRequest(@NotBlank @Size(max = 300) String name) {}
 
-    /** 소유 인증 전에는 TXT 레코드 안내를 함께 준다. lastScan은 목록에서만 채운다 */
+    /** 소유 인증 전에는 TXT 레코드 안내를 함께 준다. lastScan은 목록에서, 소유 인증이 유효한 회원에게만 채운다 */
     public record DomainResponse(Long id, String name, boolean verified, Instant verifiedAt, VerificationRecord verification,
             LastScan lastScan, boolean weeklyScan, Instant nextAutoScanAt) {
 
@@ -79,14 +79,23 @@ public class DomainController {
         return DomainResponse.of(ownership, domains.isVerified(ownership), null);
     }
 
-    /** 내가 등록한 도메인과 각 도메인의 최근 점검 */
+    /**
+     * 내가 등록한 도메인과 각 도메인의 최근 점검. 점검은 도메인에 붙어 있어 다른 회원이 돌린 것일 수 있으므로,
+     * 상세와 이력처럼 소유 인증이 유효한 회원에게만 보여 준다. 목록에서는 TXT를 다시 조회하지 않아 만료되면 비워 둔다
+     */
     @GetMapping
     public List<DomainResponse> mine(@AuthenticationPrincipal MemberPrincipal member) {
         return domains.mine(member.id()).stream()
-                .map(ownership -> DomainResponse.of(ownership, domains.isVerified(ownership),
-                        scans.latest(ownership.getDomain().getId())
-                                .map(scan -> new LastScan(scan.getId(), scan.getStatus(), scan.getScore(), scan.getCreatedAt()))
-                                .orElse(null)))
+                .map(ownership -> {
+                    boolean verified = domains.isVerified(ownership);
+                    return DomainResponse.of(ownership, verified, verified ? lastScan(ownership) : null);
+                })
                 .toList();
+    }
+
+    private LastScan lastScan(DomainOwnership ownership) {
+        return scans.latest(ownership.getDomain().getId())
+                .map(scan -> new LastScan(scan.getId(), scan.getStatus(), scan.getScore(), scan.getCreatedAt()))
+                .orElse(null);
     }
 }

@@ -1,6 +1,7 @@
 package dev.codesgy.mundansok.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -180,5 +181,48 @@ class DomainOwnershipTest {
         assertThat(lastScanIds).containsExactly(scanId.intValue());
         List<Boolean> verified = JsonPath.read(body, "$[?(@.name == '" + mine + "')].verified");
         assertThat(verified).containsExactly(true);
+    }
+
+    @Test
+    void 인증하지_않은_회원의_목록에는_주인이_돌린_점검이_보이지_않는다() throws Exception {
+        Long owner = Members.create(jdbc, unique("owner") + "@example.com");
+        Long pending = Members.create(jdbc, unique("pending") + "@example.com");
+        String name = unique("listleak") + ".example.com";
+        Long domainId = TestRows.verifiedDomain(jdbc, name, owner);
+        Long scanId = TestRows.scan(jdbc, domainId, "DONE", Instant.now());
+        register(pending, name);
+
+        mvc.perform(get("/api/domains").with(Members.as(pending)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].name").value(name))
+                .andExpect(jsonPath("$[0].verified").value(false))
+                .andExpect(jsonPath("$[0].lastScan").value(nullValue()));
+        // 인증한 주인에게는 그대로 보인다
+        mvc.perform(get("/api/domains").with(Members.as(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].lastScan.id").value(scanId));
+    }
+
+    @Test
+    void 인증이_만료된_회원의_목록에는_최근_점검이_없고_다시_인증하면_보인다() throws Exception {
+        Long owner = Members.create(jdbc, unique("owner") + "@example.com");
+        String name = unique("listexpired") + ".example.com";
+        Long domainId = TestRows.verifiedDomain(jdbc, name, owner, Instant.now().minus(Duration.ofHours(25)));
+        Long scanId = TestRows.scan(jdbc, domainId, "DONE", Instant.now().minus(Duration.ofHours(26)));
+
+        // 화면이 "인증 전"과 "인증 만료"를 구분하도록 마지막 인증 시각과 TXT 안내는 준다
+        mvc.perform(get("/api/domains").with(Members.as(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].verified").value(false))
+                .andExpect(jsonPath("$[0].verifiedAt").isNotEmpty())
+                .andExpect(jsonPath("$[0].verification.value").isNotEmpty())
+                .andExpect(jsonPath("$[0].lastScan").value(nullValue()));
+
+        dns.txt("_mundansok-verify." + name, "mundansok-verify=token");
+        mvc.perform(post("/api/domains/{id}/verify", domainId).with(Members.as(owner))).andExpect(status().isOk());
+        mvc.perform(get("/api/domains").with(Members.as(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].verified").value(true))
+                .andExpect(jsonPath("$[0].lastScan.id").value(scanId));
     }
 }
