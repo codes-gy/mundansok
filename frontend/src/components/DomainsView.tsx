@@ -4,10 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ApiError, type DomainResponse, listDomains, loginPath, resendVerification, scanPath } from "@/lib/api";
+import { SCAN_STATUS_LABEL } from "@/lib/checks";
 import { DomainForm } from "./DomainForm";
 import { SiteHeader } from "./SiteHeader";
-
-const STATUS_LABEL = { QUEUED: "대기 중", RUNNING: "점검 중", DONE: "완료", FAILED: "실패" } as const;
 
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 
@@ -75,7 +74,7 @@ export function DomainsView() {
                 </div>
                 <p className="muted domain-list__meta">
                   {domain.lastScan
-                    ? `최근 점검 · ${dateFormat.format(new Date(domain.lastScan.createdAt))} · ${STATUS_LABEL[domain.lastScan.status]}${
+                    ? `최근 점검 · ${dateFormat.format(new Date(domain.lastScan.createdAt))} · ${SCAN_STATUS_LABEL[domain.lastScan.status]}${
                         domain.lastScan.score !== null ? ` · ${domain.lastScan.score}점` : ""
                       }`
                     : "아직 점검하지 않았어요"}
@@ -84,6 +83,11 @@ export function DomainsView() {
                   {domain.lastScan && (
                     <Link href={scanPath(domain.lastScan.id, null, domain.name)} className="button button--outline">
                       결과 보기
+                    </Link>
+                  )}
+                  {domain.verified && domain.lastScan && (
+                    <Link href={`/domains/${domain.id}`} className="button button--outline">
+                      점검 이력
                     </Link>
                   )}
                   <Link href={`/verify?domain=${encodeURIComponent(domain.name)}`} className="link-button">

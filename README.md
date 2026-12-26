@@ -118,6 +118,7 @@ CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`(redis 서비스 컨�
 | POST | `/api/domains` | 도메인 등록, 내 인증용 TXT 레코드 안내 (로그인 필요) |
 | POST | `/api/domains/{id}/verify` | 소유 인증 (로그인 필요, 내 값이 TXT에 있어야 함) |
 | POST | `/api/domains/{id}/scans` | 점검 요청 (내가 인증한 도메인, 도메인당 10분에 한 번, 인증 24시간 지나면 TXT 재확인). 응답의 `accessToken`(공유 링크용 토큰)은 이때 한 번만 준다 |
+| GET | `/api/domains/{id}/scans` | 점검 이력(최근 것부터 100건, 점수 추이 화면용). 내가 인증한 도메인만, 인증 24시간 지나면 TXT 재확인 |
 | GET | `/api/scans/{id}` | 점수 · 위험도순 결과. 소유 인증한 회원이거나 `X-Scan-Token`(공유 링크)이 맞아야 함(아니면 404) |
 
 자세한 명세: [docs/planning/07-api-spec.md](docs/planning/07-api-spec.md)

@@ -994,3 +994,151 @@ code,
   background: var(--accent-soft);
   color: var(--accent-strong);
 }
+
+/* 점검 이력, 점수 추이 */
+.history__title {
+  overflow-wrap: anywhere;
+}
+
+.history__trend {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 24px;
+}
+
+.trend__readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  margin-bottom: 16px;
+}
+
+.trend__readout strong {
+  font-size: 28px;
+  line-height: 1.2;
+}
+
+.trend__frame {
+  position: relative;
+  padding: 0 10px 0 40px;
+}
+
+.trend__plot {
+  position: relative;
+  height: 200px;
+  touch-action: pan-y;
+}
+
+.trend__plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.trend__plot polyline {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.trend__grid {
+  position: absolute;
+  inset-inline: 0;
+  height: 1px;
+  background: var(--line);
+}
+
+.trend__cursor {
+  position: absolute;
+  inset-block: 0;
+  width: 1px;
+  background: var(--field);
+}
+
+.trend__dot {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+  transform: translate(-50%, -50%);
+}
+
+.trend__dot--active {
+  width: 12px;
+  height: 12px;
+}
+
+.trend__scale {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 200px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: right;
+}
+
+.trend__scale span {
+  position: absolute;
+  right: 0;
+  transform: translateY(-50%);
+}
+
+.trend__days {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.trend__days span:only-child {
+  margin-inline: auto;
+}
+
+.history {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history th,
+.history td {
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line-2);
+  text-align: left;
+}
+
+.history th {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.history tr:last-child td {
+  border-bottom: 0;
+}
+
+.history th:last-child,
+.history td:last-child {
+  text-align: right;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .history th,
+  .history td {
+    padding: 12px 14px;
+  }
+}

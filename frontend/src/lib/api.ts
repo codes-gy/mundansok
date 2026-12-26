@@ -42,6 +42,17 @@ export type ScanResponse = {
   accessToken: string | null;
 };
 
+export type HistoryItem = {
+  id: number;
+  status: ScanStatus;
+  /** 끝난 점검만 있다 */
+  score: number | null;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+export type HistoryResponse = { domainId: number; name: string; scans: HistoryItem[] };
+
 /** 백엔드가 Problem Details 로 돌려준 오류. code 로 화면을 나눈다 */
 export class ApiError extends Error {
   constructor(
@@ -171,6 +182,11 @@ export { safeNext } from "./nav";
 /** 내가 등록한 도메인과 최근 점검 */
 export function listDomains() {
   return request<DomainResponse[]>("/api/domains", { cache: "no-store" });
+}
+
+/** 도메인의 점검 이력, 최근 것부터 100건까지. 소유 인증한 회원만 */
+export function getHistory(domainId: string | number) {
+  return request<HistoryResponse>(`/api/domains/${encodeURIComponent(domainId)}/scans`, { cache: "no-store" });
 }
 
 /** 같은 회원이 같은 도메인을 다시 등록하면 기존 도메인과 인증 값을 그대로 돌려준다 (회원마다 값이 다르다) */
