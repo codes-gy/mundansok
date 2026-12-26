@@ -22,11 +22,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.locks.LockSupport;
-import javax.net.ssl.ExtendedSSLSession;
 import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SNIMatcher;
+import javax.net.ssl.SNIServerName;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
+import javax.net.ssl.StandardConstants;
 import javax.net.ssl.TrustManagerFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -85,12 +88,20 @@ class PinnedTlsTest {
     @BeforeEach
     void startServer() throws IOException {
         server = tls.getServerSocketFactory().createServerSocket(0, 10, InetAddress.getLoopbackAddress());
+        // 핸드셰이크가 끝난 뒤에 적으면 클라이언트가 먼저 끊고 검사할 때 비어 있을 수 있어, 첫 메시지를 받을 때 적는다
+        SSLParameters parameters = ((SSLServerSocket) server).getSSLParameters();
+        parameters.setSNIMatchers(List.of(new SNIMatcher(StandardConstants.SNI_HOST_NAME) {
+            @Override
+            public boolean matches(SNIServerName name) {
+                sniNames.add(new String(name.getEncoded(), StandardCharsets.US_ASCII));
+                return true;
+            }
+        }));
+        ((SSLServerSocket) server).setSSLParameters(parameters);
         Thread.ofVirtual().start(() -> {
             while (!server.isClosed()) {
                 try (SSLSocket client = (SSLSocket) server.accept()) {
                     client.startHandshake();
-                    ((ExtendedSSLSession) client.getSession()).getRequestedServerNames()
-                            .forEach(name -> sniNames.add(((SNIHostName) name).getAsciiName()));
                     byte[] head = new byte[2048];
                     int n = client.getInputStream().read(head);
                     if (n > 0) requests.add(new String(head, 0, n, StandardCharsets.ISO_8859_1));
