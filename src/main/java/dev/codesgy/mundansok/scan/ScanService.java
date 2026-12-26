@@ -145,6 +145,17 @@ public class ScanService {
         return scans.findFirstByDomainIdOrderByCreatedAtDesc(domainId);
     }
 
+    /** 도메인과 그 점검 이력(최근 것부터) */
+    public record History(Domain domain, List<Scan> scans) {}
+
+    /** 도메인의 점검 이력. 점검 요청과 같은 조건으로, 이 회원이 소유 인증한 도메인만 준다 (유효 기간이 지났으면 TXT를 다시 확인) */
+    @Transactional
+    public History history(Long domainId, Long memberId) {
+        DomainOwnership ownership = domains.ownership(domainId, memberId);
+        domains.requireVerified(ownership);
+        return new History(ownership.getDomain(), scans.findFirst100ByDomainIdOrderByCreatedAtDescIdDesc(domainId));
+    }
+
     private static ApiException notFound() {
         return new ApiException(HttpStatus.NOT_FOUND, "SCAN_NOT_FOUND", "점검 기록을 찾을 수 없습니다");
     }

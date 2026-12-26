@@ -1,4 +1,11 @@
-import type { Severity } from "./api";
+import type { ScanStatus, Severity } from "./api";
+
+export const SCAN_STATUS_LABEL: Record<ScanStatus, string> = {
+  QUEUED: "대기 중",
+  RUNNING: "점검 중",
+  DONE: "완료",
+  FAILED: "실패",
+};
 
 /** 백엔드 Check.id() 와 화면 이름 */
 export const CHECKS = [

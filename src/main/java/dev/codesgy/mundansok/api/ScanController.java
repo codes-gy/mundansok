@@ -49,6 +49,20 @@ public class ScanController {
         return toResponse(requested.scan(), List.of(), requested.accessToken());
     }
 
+    public record HistoryItem(Long id, ScanStatus status, Integer score, Instant createdAt, Instant finishedAt) {}
+
+    public record HistoryResponse(Long domainId, String name, List<HistoryItem> scans) {}
+
+    /** 도메인의 점검 이력, 최근 것부터 100건까지 */
+    @GetMapping("/api/domains/{domainId}/scans")
+    public HistoryResponse history(@AuthenticationPrincipal MemberPrincipal member, @PathVariable Long domainId) {
+        ScanService.History history = scans.history(domainId, member.id());
+        List<HistoryItem> items = history.scans().stream()
+                .map(scan -> new HistoryItem(scan.getId(), scan.getStatus(), scan.getScore(), scan.getCreatedAt(), scan.getFinishedAt()))
+                .toList();
+        return new HistoryResponse(history.domain().getId(), history.domain().getName(), items);
+    }
+
     @GetMapping("/api/scans/{id}")
     public ScanResponse get(@AuthenticationPrincipal MemberPrincipal member, @PathVariable Long id,
             @RequestHeader(name = ACCESS_TOKEN_HEADER, required = false) String accessToken) {
