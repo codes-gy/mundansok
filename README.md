@@ -18,7 +18,7 @@ AI 도구로 공격 정찰이 자동화되면서, 노출된 설정 파일 · 만
 | 문제 | 해결 | 결과 |
 |---|---|---|
 | 점검 결과 id가 순번이라, id만 바꿔 부르면 남의 도메인 약점 목록을 모을 수 있었다 | 점검 요청자에게만 256비트 조회 토큰을 주고 해시만 저장, 조회는 `X-Scan-Token` 헤더 필요 · 틀리면 404 ([ADR 0001](docs/adr/0001-scan-result-access-token.md)) | 토큰 없는 조회 200 → 404 ([문제 해결 기록](docs/troubleshooting/scan-result-enumeration.md)) |
-| 점검 대상이 내부망 주소로 풀리면 서버가 내부망을 대신 찌르는 도구(SSRF)가 될 수 있다 | 요청 전 풀리는 모든 IP를 검사해 사설 · 루프백 · 링크 로컬 · CGNAT · ULA면 요청하지 않음, 리다이렉트 안 따라감 (`net/AddressGuard`) | `AddressGuardTest` · 점검별 테스트. DNS 리바인딩은 남은 한계([SECURITY.md](SECURITY.md)) |
+| 점검 대상이 내부망 주소로 풀리면 서버가 내부망을 대신 찌르는 도구(SSRF)가 될 수 있다. IP를 검사해도 연결할 때 이름을 다시 풀면 그사이 내부 IP로 바뀔 수 있다(DNS 리바인딩) | 이름을 한 번만 풀어 모든 IP를 검사하고, 검사한 IP로만 소켓을 연다. 이름은 Host 헤더, SNI, 인증서 검증에만 쓴다. 리다이렉트는 따라가지 않음 ([ADR 0010](docs/adr/0010-connect-only-to-vetted-ip.md)) | 두 번째 조회에 127.0.0.1을 주는 DNS에서 내부 서버가 받은 연결 1건에서 0건 (`DnsRebindingTest`) |
 | 메모리 스레드 풀이라 서버가 재시작되면 점검이 QUEUED · RUNNING으로 영원히 남는다 | 시작할 때 오래된 미완료 점검을 FAILED로 정리, 풀이 가득 차면 503으로 거절하고 기록을 지움 ([운영 · 관측성](#운영--관측성)) | `ScanRecoveryTest` · `ScanRejectionTest` |
 | 같은 도메인에 동시에 점검을 요청하면 모두 10분 쿨다운을 통과해 대상에 점검이 여러 번 나갔다 | 점검 요청 트랜잭션에서 도메인 행을 `SELECT ... FOR UPDATE`로 잠가 한 줄로 세움 ([ADR 0002](docs/adr/0002-serialize-scan-requests-with-domain-row-lock.md)) | 16개 동시 요청에서 점검 6~10개 → 1개 ([문제 해결 기록](docs/troubleshooting/scan-cooldown-race.md)) |
 | 한 번 소유 인증하면 영구히 유효해, TXT를 지우거나 주인이 바뀐 도메인도 계속 점검할 수 있었다 | 인증은 24시간 유효, 지나면 점검 요청 때 TXT를 다시 확인해 갱신 또는 거절 ([ADR 0003](docs/adr/0003-domain-verification-ttl.md)) | 만료 + TXT 없음 202 → 403 `DOMAIN_VERIFICATION_EXPIRED` ([문제 해결 기록](docs/troubleshooting/domain-verification-never-expired.md)) |
@@ -138,7 +138,6 @@ CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`(redis 서비스 컨�
   `promtool check rules monitoring/prometheus-alerts.yml`로 검증한다.
 
 ## 알려진 한계와 다음 계획
-- **DNS 리바인딩**: IP 검사 뒤 HTTP · TLS 연결이 이름을 다시 풀어, 그 사이 IP가 바뀌면 검사를 우회할 수 있다 → 열린 PR #28의 SSRF 커밋이 이를 고친다. 우리 스택 위에 충돌 없이 cherry-pick되는 것을 확인했다([docs/MERGE_PLAN.md](docs/MERGE_PLAN.md))
 - **소유 인증 유효 기간(24시간) 안에는** TXT를 지우거나 주인이 바뀌어도 점검할 수 있다(`mundansok.domain.verification-ttl`로 조정). 배포 전에 인증한 뒤 레코드를 지운 사용자는 다시 인증해야 한다
 - 화면은 "확인하지 못함" 항목을 제목 끝(`…못함`)으로 구분한다. 점검별 상태 필드는 없다 ([ADR 0004](docs/adr/0004-unchecked-as-info-finding.md))
 - 같은 도메인 점검 요청은 잠금으로 줄을 선다. 인증 재확인(DNS 조회)은 4차 리뷰에서 잠금 앞으로 옮겼다

@@ -26,8 +26,9 @@
 
 - **로그인한 회원이 DNS TXT로 소유를 인증한 도메인만 점검**합니다. 인증 값은 회원 × 도메인마다 무작위 128비트라, 다른 사람이 넣어 둔 TXT 레코드로는 인증되지 않습니다(`DomainService`, [ADR 0006](docs/adr/0006-per-member-domain-ownership.md)).
 - 외부 접근은 세 가지뿐입니다: HTTP(S) `GET`(`JdkHttpProbe`), 443 포트 TLS 연결(`JdkTlsInspector`), DNS 조회(`JndiDnsResolver`).
-- 요청 전에 대상 호스트가 풀리는 **모든 IP**를 검사해 사설 · 루프백 · 링크 로컬 · 와일드카드(0.0.0.0 · ::) · 멀티캐스트 · CGNAT(100.64.0.0/10) · 예약 대역 · IPv6 ULA(fc00::/7)이면 요청하지 않습니다(`AddressGuard`, SSRF 방지).
-- 리다이렉트를 따라가지 않고(`Redirect.NEVER`), 요청마다 5초 제한(`mundansok.scan.http-timeout`), 응답 본문은 앞 2KB만 읽습니다(`BODY_LIMIT = 2048`).
+- 대상 호스트의 이름을 한 번만 풀어 **모든 IP**를 검사하고, 사설, 루프백, 링크 로컬, 와일드카드(0.0.0.0, ::), 멀티캐스트, CGNAT(100.64.0.0/10), 예약 대역, IPv6 ULA(fc00::/7), NAT64, 6to4, Teredo 주소가 하나라도 있으면 요청하지 않습니다. IPv4를 담은 IPv6는 안의 IPv4로 판단합니다(`AddressGuard`, SSRF 방지).
+- **검사한 IP로만 연결**합니다. 연결할 때 이름을 다시 풀지 않아 DNS 응답이 바뀌어도 내부망에 닿지 않습니다. 원래 이름은 Host 헤더, TLS SNI, 인증서 검증에만 씁니다([ADR 0010](docs/adr/0010-connect-only-to-vetted-ip.md)).
+- 리다이렉트를 따라가지 않고, 연결마다 전체 5초 제한(`mundansok.scan.http-timeout`), 응답 본문은 앞 2KB만 읽습니다(`BODY_LIMIT = 2048`).
 - 같은 도메인은 (인증한 회원이 여럿이어도) 10분에 한 번만 점검합니다(`mundansok.scan.cooldown`). 동시에 요청해도 도메인 행 잠금으로 한 번만 통과합니다([ADR 0002](docs/adr/0002-serialize-scan-requests-with-domain-row-lock.md)).
 - 소유 인증은 24시간 동안 유효합니다(`mundansok.domain.verification-ttl`). 지나면 점검을 요청할 때 TXT 레코드를 다시 확인하고, 없으면 점검하지 않습니다([ADR 0003](docs/adr/0003-domain-verification-ttl.md)).
 - 민감 파일은 정해진 경로 목록(`.git`, `.svn`, `.DS_Store`, `.env`, Actuator, `server-status`, `phpinfo.php`, OpenAPI 문서)만 확인하고, **파일 내용은 저장하지 않고** "노출됨"과 근거 요약만 남깁니다.
@@ -57,7 +58,6 @@
 
 | 한계 | 내용 | 계획 |
 |---|---|---|
-| **DNS 리바인딩** | `AddressGuard`가 IP를 검사한 뒤 HTTP 클라이언트 · TLS 소켓이 **이름을 다시 풀어** 연결합니다. 그 사이에 DNS 응답이 내부 IP로 바뀌면(TTL이 매우 짧은 악성 DNS) 내부망으로 요청이 갈 수 있습니다. 공격자는 먼저 그 도메인의 소유 인증을 통과해야 합니다 | 아직 대응 안 함. 검사한 IP로 직접 연결하도록 변경 예정, 단계 미정([docs/PLAN.md](docs/PLAN.md) §9 · [리스크 표](docs/planning/09-risk-ethics.md)) |
 | 공유 링크 = 열람 권한 | 결과 주소의 `#t=` 뒤 토큰을 가진 사람은 로그인 없이 결과를 볼 수 있습니다. 토큰은 소유 인증한 회원에게만 발급되지만, 만료 · 폐기 기능이 없습니다 | 미정 |
 | 세션 · 로그인 시도 기록이 기본은 서버 메모리에 | 기본 설정은 재시작하면 모두 로그아웃되고 기록이 초기화됩니다 | 여러 대 · 재시작에 유지하려면 `redis` 프로필(ADR 0009). Redis가 내려가면 로그인이 실패합니다 |
 | 계정 지연 악용(일부 남음) | 여러 IP에서 한 계정을 20번 넘게 찌르면 주인도 지연됩니다(최대 15분씩). 한 곳에서는 주인에게 영향이 없습니다 | 재설정으로 풀림. CAPTCHA는 다음 후보 |
