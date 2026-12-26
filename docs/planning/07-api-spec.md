@@ -85,6 +85,19 @@
 - 인증 유효 기간이 지났으면 이때 TXT 레코드를 다시 조회한다. 레코드가 있으면 인증 시각을 갱신하고 점검하고, 없으면 `DOMAIN_VERIFICATION_EXPIRED`, DNS 조회 실패면 `DNS_UNAVAILABLE`
 - 쿨다운은 회원이 아니라 도메인 단위(여러 회원이 인증해도 10분에 한 번). 같은 도메인 요청은 도메인 행 잠금으로 한 번에 하나씩 처리한다. 동시에 여러 번 보내도 점검은 하나만 만들어지고 나머지는 `SCAN_COOLDOWN` → [ADR 0002](../adr/0002-serialize-scan-requests-with-domain-row-lock.md)
 
+## GET /api/domains/{id}/scans: 점검 이력 (로그인 필요, 이 회원이 소유 인증한 도메인)
+```json
+{
+  "domainId": 1, "name": "shop.example.com",
+  "scans": [
+    { "id": 9, "status": "DONE", "score": 87, "createdAt": "2026-12-08T01:00:00Z", "finishedAt": "2026-12-08T01:00:09Z" },
+    { "id": 7, "status": "FAILED", "score": null, "createdAt": "2026-12-01T01:00:00Z", "finishedAt": "2026-12-01T01:00:02Z" }
+  ]
+}
+```
+- 최근 점검부터 100건까지. 누가 요청했는지는 담지 않는다(같은 도메인을 인증한 다른 회원의 점검도 함께 보인다)
+- 권한과 오류는 점검 요청과 같다: 404 `DOMAIN_NOT_FOUND`, 403 `DOMAIN_NOT_VERIFIED`, 403 `DOMAIN_VERIFICATION_EXPIRED`, 502 `DNS_UNAVAILABLE`
+
 ## GET /api/scans/{id} — 점검 결과
 - 볼 수 있는 경우: (1) 로그인한 회원이 그 도메인을 소유 인증했다 — 토큰 필요 없음, 또는 (2) 요청 헤더 `X-Scan-Token: <accessToken>`(공유 링크)이 맞다
 - 그 밖에는(비로그인 · 등록만 하고 인증 안 한 회원 · 상관없는 회원 · 틀린 토큰) 없는 점검과 같은 404 `SCAN_NOT_FOUND`
