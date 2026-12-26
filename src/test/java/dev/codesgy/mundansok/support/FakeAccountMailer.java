@@ -1,6 +1,7 @@
 package dev.codesgy.mundansok.support;
 
 import dev.codesgy.mundansok.member.AccountMailer;
+import dev.codesgy.mundansok.member.ScanAlertMail;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -27,6 +28,26 @@ public class FakeAccountMailer implements AccountMailer {
     @Override
     public void sendAlreadyRegistered(String email, String loginLink, String resetLink) {
         sent.add(new Sent(Kind.ALREADY_REGISTERED, email, resetLink));
+    }
+
+    public record Alert(String email, ScanAlertMail mail) {}
+
+    private final List<Alert> alerts = new CopyOnWriteArrayList<>();
+    private volatile RuntimeException failure;
+
+    /** 자동 점검 알림을 보낼 때 던질 예외. null이면 정상 */
+    public void failWith(RuntimeException failure) {
+        this.failure = failure;
+    }
+
+    @Override
+    public void sendScanAlert(String email, ScanAlertMail mail) {
+        if (failure != null) throw failure;
+        alerts.add(new Alert(email, mail));
+    }
+
+    public List<Alert> alertsTo(String email) {
+        return alerts.stream().filter(a -> a.email().equals(email)).toList();
     }
 
     public List<Sent> sentTo(String email) {

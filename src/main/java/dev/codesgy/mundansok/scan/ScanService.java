@@ -12,6 +12,7 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -77,6 +78,27 @@ public class ScanService {
         // DNS 조회 시간만큼 행 잠금을 쥐고 있게 된다. 인증 상태는 회원별 행이라 도메인 잠금과 상관없다
         domains.requireVerified(domains.ownership(domainId, memberId));
         Domain domain = domains.getForUpdate(domainId);
+        requireCooledDown(domainId);
+
+        String accessToken = newAccessToken();
+        Scan scan = scans.save(new Scan(domainId, memberId, clock.instant(), sha256(accessToken)));
+        runAfterCommit(scan, domain);
+        return new Requested(scan, accessToken);
+    }
+
+    /**
+     * 매주 자동 점검을 큐에 넣고 다음 시각을 next로 넘긴다 (ADR 0011). 소유 확인은 부르는 쪽(WeeklyScanStarter)이 먼저 한다.
+     * 쿨다운은 직접 요청한 점검과 함께 센다
+     */
+    @Transactional
+    public void requestScheduled(Long domainId, Instant next) {
+        Domain domain = domains.getForUpdate(domainId);
+        requireCooledDown(domainId);
+        domain.scheduleAutoScan(next);
+        runAfterCommit(scans.save(Scan.scheduled(domainId, clock.instant())), domain);
+    }
+
+    private void requireCooledDown(Long domainId) {
         scans.findFirstByDomainIdOrderByCreatedAtDesc(domainId).ifPresent(last -> {
             Duration since = Duration.between(last.getCreatedAt(), clock.instant());
             if (since.compareTo(properties.cooldown()) < 0) {
@@ -84,10 +106,11 @@ public class ScanService {
                 throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "SCAN_COOLDOWN", "같은 도메인은 " + wait + "분 뒤에 다시 점검할 수 있어요");
             }
         });
+    }
 
-        String accessToken = newAccessToken();
-        Scan scan = scans.save(new Scan(domainId, memberId, clock.instant(), sha256(accessToken)));
+    private void runAfterCommit(Scan scan, Domain domain) {
         Long scanId = scan.getId();
+        Long domainId = domain.getId();
         String host = domain.getName();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -99,7 +122,6 @@ public class ScanService {
                 }
             }
         });
-        return new Requested(scan, accessToken);
     }
 
     /**

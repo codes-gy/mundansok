@@ -97,7 +97,10 @@ export function HistoryView() {
                 <tbody>
                   {history.scans.map((scan) => (
                     <tr key={scan.id}>
-                      <td>{dateFormat.format(new Date(scan.createdAt))}</td>
+                      <td>
+                        {dateFormat.format(new Date(scan.createdAt))}{" "}
+                        {scan.scheduled && <span className="badge badge--muted history__auto">자동</span>}
+                      </td>
                       <td>{scan.score !== null ? `${scan.score}점` : SCAN_STATUS_LABEL[scan.status]}</td>
                       <td>
                         <Link

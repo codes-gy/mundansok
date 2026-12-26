@@ -61,6 +61,16 @@ mundansok:
     # 소유 인증이 유효한 기간. 지나면 점검을 요청할 때 TXT 레코드를 다시 확인하고, 없으면 다시 인증해야 한다
     verification-ttl: 24h
 
+  # 매주 자동 점검과 메일 알림 (ADR 0011). 회원이 직접 켠 도메인만 점검하고, 메일은 mail.enabled가 true일 때만 나간다.
+  # 서버가 여러 대면 모두 켜 두어도 된다. 할 일은 DB에서 한 서버만 가져간다
+  schedule:
+    enabled: ${SCHEDULE_ENABLED:true}
+    poll-interval: 1m
+    interval: 7d
+    retry-after: 1h
+    batch-size: 20
+    mail-retry-after: 30m
+
   # 회원 인증 (ADR 0005 · 0007 · 0009)
   auth:
     # 메일 링크(재설정 · 가입 확인)가 가리킬 화면 주소

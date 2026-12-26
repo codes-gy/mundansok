@@ -15,6 +15,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class TlsCheck implements Check {
 
+    /** 만료까지 14일이 안 남았을 때의 제목. 자동 점검 알림이 이 제목으로 찾는다 */
+    public static final String EXPIRING_SOON = "TLS 인증서 곧 만료";
+
     private static final Set<String> MODERN = Set.of("TLSv1.2", "TLSv1.3");
 
     private final TlsInspector inspector;
@@ -50,7 +53,7 @@ public class TlsCheck implements Check {
                     "인증서가 " + tls.notAfter() + "에 만료됐습니다",
                     "인증서를 즉시 갱신하고, 자동 갱신(certbot renew 등)을 설정해 주세요"));
         } else if (daysLeft < 14) {
-            findings.add(new CheckFinding(id(), Severity.MEDIUM, "TLS 인증서 곧 만료",
+            findings.add(new CheckFinding(id(), Severity.MEDIUM, EXPIRING_SOON,
                     "인증서가 " + daysLeft + "일 뒤 만료됩니다", "만료 전에 갱신하고 자동 갱신을 설정해 주세요"));
         } else if (daysLeft < 30) {
             findings.add(new CheckFinding(id(), Severity.LOW, "TLS 인증서 만료 30일 이내",

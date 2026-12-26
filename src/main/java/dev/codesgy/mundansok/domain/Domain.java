@@ -24,6 +24,9 @@ public class Domain {
     @Column(nullable = false)
     private Instant createdAt;
 
+    /** 다음 자동 점검 시각 (ADR 0011). 자동 점검을 켠 회원이 없으면 null */
+    private Instant nextAutoScanAt;
+
     protected Domain() {}
 
     public Domain(String name, Instant createdAt) {
@@ -42,6 +45,15 @@ public class Domain {
 
     public String getName() {
         return name;
+    }
+
+    public Instant getNextAutoScanAt() {
+        return nextAutoScanAt;
+    }
+
+    /** 도메인 행을 잠근 트랜잭션에서만 부른다 (DomainService.getForUpdate) */
+    public void scheduleAutoScan(Instant at) {
+        this.nextAutoScanAt = at;
     }
 
     public Instant getCreatedAt() {

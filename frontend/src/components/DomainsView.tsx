@@ -7,6 +7,7 @@ import { ApiError, type DomainResponse, listDomains, loginPath, resendVerificati
 import { SCAN_STATUS_LABEL } from "@/lib/checks";
 import { DomainForm } from "./DomainForm";
 import { SiteHeader } from "./SiteHeader";
+import { WeeklyScanToggle } from "./WeeklyScanToggle";
 
 const dateFormat = new Intl.DateTimeFormat("ko-KR", { dateStyle: "medium", timeStyle: "short" });
 
@@ -79,6 +80,7 @@ export function DomainsView() {
                       }`
                     : "아직 점검하지 않았어요"}
                 </p>
+                <WeeklyScanToggle domain={domain} />
                 <div className="actions">
                   {domain.lastScan && (
                     <Link href={scanPath(domain.lastScan.id, null, domain.name)} className="button button--outline">

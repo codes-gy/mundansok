@@ -38,6 +38,11 @@ public class LoggingAccountMailer implements AccountMailer {
         write("이미 가입한 이메일 안내", email, resetLink);
     }
 
+    @Override
+    public void sendScanAlert(String email, ScanAlertMail mail) {
+        write("자동 점검 알림", email, mail.resultLink());
+    }
+
     private void write(String kind, String email, String link) {
         if (logLinks) {
             log.info("[개발용] {} 메일 to={} link={}", kind, email, link);

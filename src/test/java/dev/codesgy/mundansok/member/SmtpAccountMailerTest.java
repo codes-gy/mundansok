@@ -1,15 +1,28 @@
 package dev.codesgy.mundansok.member;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.icegreen.greenmail.configuration.GreenMailConfiguration;
 import com.icegreen.greenmail.junit5.GreenMailExtension;
 import com.icegreen.greenmail.util.ServerSetup;
+import dev.codesgy.mundansok.config.AccountMailProperties;
 import jakarta.mail.internet.MimeMessage;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.mail.MailSendException;
+import org.springframework.mail.javamail.JavaMailSenderImpl;
 
 /**
  * 메일을 켜면(mundansok.mail.enabled=true) 계정 메일이 SMTP로 나간다.
@@ -54,6 +67,61 @@ class SmtpAccountMailerTest {
         assertThat(message.getSubject()).contains("이메일");
         String body = (String) message.getContent();
         assertThat(body).contains("https://app.mundansok.test/verify-email#token=");
+    }
+
+    @Test
+    void 자동_점검_알림에_새_항목과_수신_거부_링크를_담아_보낸다() throws Exception {
+        greenMail.purgeEmailFromAllMailboxes();
+        mailer.sendScanAlert("alert@example.com", new ScanAlertMail("shop.example.com", List.of("Git 저장소 노출"),
+                "인증서가 9일 뒤 만료됩니다", "https://app.mundansok.test/scans/1", "https://app.mundansok.test/unsubscribe#token=abc"));
+
+        MimeMessage message = greenMail.getReceivedMessages()[0];
+        assertThat(message.getSubject()).contains("shop.example.com");
+        assertThat((String) message.getContent()).contains("- Git 저장소 노출", "인증서가 9일 뒤 만료됩니다",
+                "https://app.mundansok.test/scans/1", "https://app.mundansok.test/unsubscribe#token=abc");
+    }
+
+    @Test
+    void 메일_서버에_연결하지_못한_실패는_확실히_나가지_않은_것으로_본다() {
+        JavaMailSenderImpl closed = new JavaMailSenderImpl();
+        closed.setHost("127.0.0.1");
+        closed.setPort(26259);
+        SmtpAccountMailer unreachable = new SmtpAccountMailer(closed, new AccountMailProperties(true, "a@mundansok.test", false));
+        assertThatThrownBy(() -> unreachable.sendAlreadyRegistered("x@example.com", "l", "r"))
+                .isInstanceOfSatisfying(MailSendException.class, e -> assertThat(SmtpAccountMailer.neverDelivered(e)).isTrue());
+    }
+
+    @Test
+    void 본문을_받은_뒤_답_없이_끊기면_나갔을_수_있다고_본다() throws Exception {
+        try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> dropAfterBody(server));
+            JavaMailSenderImpl dropping = new JavaMailSenderImpl();
+            dropping.setHost("127.0.0.1");
+            dropping.setPort(server.getLocalPort());
+            SmtpAccountMailer mailer = new SmtpAccountMailer(dropping, new AccountMailProperties(true, "a@mundansok.test", false));
+            assertThatThrownBy(() -> mailer.sendAlreadyRegistered("x@example.com", "l", "r"))
+                    .isInstanceOfSatisfying(MailSendException.class, e -> assertThat(SmtpAccountMailer.neverDelivered(e)).isFalse());
+        }
+    }
+
+    /** 본문까지 받고 답하지 않은 채 끊는 SMTP 서버. 보낸 쪽은 전달됐는지 알 수 없다 */
+    private static void dropAfterBody(ServerSocket server) {
+        try (Socket client = server.accept()) {
+            BufferedReader in = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
+            OutputStream out = client.getOutputStream();
+            out.write("220 test\r\n".getBytes(StandardCharsets.US_ASCII));
+            for (String line = in.readLine(); line != null; line = in.readLine()) {
+                boolean data = line.equals("DATA");
+                out.write((data ? "354 go\r\n" : "250 ok\r\n").getBytes(StandardCharsets.US_ASCII));
+                if (!data) continue;
+                while (!".".equals(in.readLine())) {
+                    // 본문을 끝까지 읽는다
+                }
+                return;
+            }
+        } catch (IOException e) {
+            // 테스트가 끝나며 닫혔다
+        }
     }
 
     @Test
