@@ -38,6 +38,13 @@ public class Scan {
     /** 점검을 요청한 회원. 회원 기능 전에 만든 점검은 null */
     private Long requestedBy;
 
+    /** 매주 자동 점검인지 (ADR 0011). 요청한 회원과 공유 링크가 없다 */
+    @Column(nullable = false)
+    private boolean scheduled;
+
+    /** 자동 점검에서 알릴 것이 있는지 따진 시각. 한 번만 따진다 */
+    private Instant alertCheckedAt;
+
     protected Scan() {}
 
     public Scan(Long domainId, Long requestedBy, Instant createdAt, String accessTokenHash) {
@@ -46,6 +53,12 @@ public class Scan {
         this.status = ScanStatus.QUEUED;
         this.createdAt = createdAt;
         this.accessTokenHash = accessTokenHash;
+    }
+
+    static Scan scheduled(Long domainId, Instant createdAt) {
+        Scan scan = new Scan(domainId, null, createdAt, null);
+        scan.scheduled = true;
+        return scan;
     }
 
     void start() {
@@ -94,6 +107,10 @@ public class Scan {
 
     public Long getRequestedBy() {
         return requestedBy;
+    }
+
+    public boolean isScheduled() {
+        return scheduled;
     }
 
     String getAccessTokenHash() {

@@ -35,7 +35,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup", "/api/auth/login",
                                 "/api/auth/password-reset/request", "/api/auth/password-reset/confirm",
-                                "/api/auth/email-verification/confirm").permitAll()
+                                "/api/auth/email-verification/confirm", "/api/scan-alerts/unsubscribe").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/csrf").permitAll()
                         // 공유 링크(조회 토큰)로도 열 수 있어서 열어 두고, 권한은 ScanService.get이 본다
                         .requestMatchers(HttpMethod.GET, "/api/scans/*").permitAll()

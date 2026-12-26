@@ -7,6 +7,7 @@ import dev.codesgy.mundansok.scan.ScanService;
 import dev.codesgy.mundansok.scan.ScanStatus;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.List;
@@ -15,6 +16,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -37,7 +39,7 @@ public class DomainController {
 
     /** 소유 인증 전에는 TXT 레코드 안내를 함께 준다. lastScan은 목록에서만 채운다 */
     public record DomainResponse(Long id, String name, boolean verified, Instant verifiedAt, VerificationRecord verification,
-            LastScan lastScan) {
+            LastScan lastScan, boolean weeklyScan, Instant nextAutoScanAt) {
 
         /** verified는 인증 유효 기간까지 따진 값. 만료되면 다시 TXT 레코드 안내를 준다 */
         static DomainResponse of(DomainOwnership ownership, boolean verified, LastScan lastScan) {
@@ -45,7 +47,8 @@ public class DomainController {
                     ? null
                     : new VerificationRecord("TXT", ownership.verificationRecordName(), ownership.verificationRecordValue());
             return new DomainResponse(ownership.getDomain().getId(), ownership.getDomain().getName(), verified,
-                    ownership.getVerifiedAt(), record, lastScan);
+                    ownership.getVerifiedAt(), record, lastScan, ownership.isWeeklyScan(),
+                    ownership.isWeeklyScan() ? ownership.getDomain().getNextAutoScanAt() : null);
         }
     }
 
@@ -63,6 +66,16 @@ public class DomainController {
     @PostMapping("/{id}/verify")
     public DomainResponse verify(@AuthenticationPrincipal MemberPrincipal member, @PathVariable Long id) {
         DomainOwnership ownership = domains.verify(id, member.id());
+        return DomainResponse.of(ownership, domains.isVerified(ownership), null);
+    }
+
+    public record WeeklyScanRequest(@NotNull Boolean enabled) {}
+
+    /** 매주 자동 점검과 메일 알림을 켜거나 끈다 (ADR 0011) */
+    @PutMapping("/{id}/weekly-scan")
+    public DomainResponse weeklyScan(@AuthenticationPrincipal MemberPrincipal member, @PathVariable Long id,
+            @Valid @RequestBody WeeklyScanRequest request) {
+        DomainOwnership ownership = domains.setWeeklyScan(id, member.id(), request.enabled());
         return DomainResponse.of(ownership, domains.isVerified(ownership), null);
     }
 

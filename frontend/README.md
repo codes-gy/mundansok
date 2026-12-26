@@ -10,7 +10,9 @@ Next.js 16 (App Router). 화면은 로그인 → 도메인 입력 → 소유 인
 | `/login?next=` · `/signup?next=` | 로그인 · 가입 (끝나면 `next`의 같은 사이트 경로, 없으면 `/domains`) | `POST /api/auth/login` · `POST /api/auth/signup` |
 | `/reset-password[#token=]` | 재설정 링크 요청 · 새 비밀번호 | `POST /api/auth/password-reset/request` · `/confirm` |
 | `/domains` | 내 도메인 · 인증 상태 · 최근 점검 | `GET /api/domains` |
+| `/domains`의 매주 자동 점검 | 자동 점검과 메일 알림 켜고 끄기 | `PUT /api/domains/{id}/weekly-scan` |
 | `/domains/{id}` | 점검 이력, 점수 추이 그래프 | `GET /api/domains/{id}/scans` |
+| `/unsubscribe#token=` | 알림 메일의 수신 거부(로그인 없이) | `POST /api/scan-alerts/unsubscribe` |
 | 머리글 | 로그인 상태 · 로그아웃 | `GET /api/auth/me` · `POST /api/auth/logout` |
 
 로그인은 백엔드 세션 쿠키로 한다. `GET` 외 요청에는 `XSRF-TOKEN` 쿠키 값을 `X-XSRF-TOKEN` 헤더로 붙이고, 쿠키가 없으면 먼저 `GET /api/auth/csrf`를 부른다(`src/lib/api.ts`). 401이 오면 로그인 화면으로 보냈다가 원래 화면으로 돌아온다(돌아갈 주소는 `src/lib/nav.ts`의 `safeNext`가 같은 사이트 경로만 남긴다) ([ADR 0005](../docs/adr/0005-session-auth-with-bcrypt.md)).

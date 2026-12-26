@@ -68,6 +68,7 @@ src/main/java/dev/codesgy/mundansok/
 ├─ member/   회원 · 비밀번호 정책 · 점진적 로그인 지연(메모리 · Redis) · 이메일 확인 · 재설정 · 탈퇴 · 계정 메일(SMTP)
 ├─ domain/   도메인 등록 · 정규화 · 회원별 DNS TXT 소유 인증
 ├─ scan/     점검 요청(쿨다운 · 조회 토큰) · 비동기 실행 · 점수 · 재시작 정리 · 지표
+├─ schedule/ 매주 자동 점검, 알림 메일 발송(여러 서버 중 한 곳만), 수신 거부
 ├─ check/    점검 항목 하나 = Check 구현 하나 (TLS · HTTPS 전환 · 보안 헤더 · 민감 파일 · CORS · 메일)
 ├─ net/      HTTP · TLS · DNS 접근 + AddressGuard(SSRF 방지)
 └─ config/   보안(Spring Security) · 세션 저장소(메모리 · Redis) · 스레드 풀 · 설정 값 · Clock
@@ -119,7 +120,9 @@ CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`(redis 서비스 컨�
 | POST | `/api/domains/{id}/verify` | 소유 인증 (로그인 필요, 내 값이 TXT에 있어야 함) |
 | POST | `/api/domains/{id}/scans` | 점검 요청 (내가 인증한 도메인, 도메인당 10분에 한 번, 인증 24시간 지나면 TXT 재확인). 응답의 `accessToken`(공유 링크용 토큰)은 이때 한 번만 준다 |
 | GET | `/api/domains/{id}/scans` | 점검 이력(최근 것부터 100건, 점수 추이 화면용). 내가 인증한 도메인만, 인증 24시간 지나면 TXT 재확인 |
+| PUT | `/api/domains/{id}/weekly-scan` | 매주 자동 점검과 메일 알림 켜고 끄기. 기본은 꺼짐, 켤 때만 소유 인증 필요([ADR 0011](docs/adr/0011-weekly-scan-and-alert-mail.md)) |
 | GET | `/api/scans/{id}` | 점수 · 위험도순 결과. 소유 인증한 회원이거나 `X-Scan-Token`(공유 링크)이 맞아야 함(아니면 404) |
+| POST | `/api/scan-alerts/unsubscribe` | 알림 메일의 수신 거부 링크. 로그인 없이 토큰으로 그 도메인만 끈다 |
 
 자세한 명세: [docs/planning/07-api-spec.md](docs/planning/07-api-spec.md)
 
@@ -135,6 +138,7 @@ CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`(redis 서비스 컨�
   시작할 때(`ApplicationReadyEvent`) `mundansok.scan.stale-after`(기본 15분)보다 오래된 미완료 점검을
   `FAILED`(error: `서버 재시작으로 점검이 중단됨`)로 한 번에 바꾸고 WARN 로그를 남긴다. 기준보다 최근 것은 다른 서버가 돌리고 있을 수 있어 건드리지 않는다.
 - **풀 포화**: 스레드와 대기열이 모두 차면 점검 요청은 `503 SCAN_QUEUE_FULL`로 거절하고, 방금 만든 QUEUED 기록은 지운다(쿨다운에 걸리지 않고 바로 다시 요청 가능).
+- **자동 점검**: 서버마다 1분에 한 번 할 일을 보고, DB에서 맡은 한 서버만 점검하고 메일을 보낸다. 특정 서버에서 끄려면 `SCHEDULE_ENABLED=false`.
 - **알림 규칙**: [monitoring/prometheus-alerts.yml](monitoring/prometheus-alerts.yml) — 점검별 실패율 · 대기열 80% · 거절 발생 · 재시작 정리(정보) · 점검 멈춤.
   `promtool check rules monitoring/prometheus-alerts.yml`로 검증한다.
 
@@ -153,6 +157,8 @@ CI(`.github/workflows/ci.yml`)는 PR마다 `./gradlew test`(redis 서비스 컨�
 - 서브도메인 탐색(인증서 투명성 로그)은 범위가 커서 MVP에서 뺐다
 - TLS 1.0/1.1을 서버가 *지원하는지*는 JDK 클라이언트가 막아 확인할 수 없다 — 협상된 버전만 본다
 - 오탐률은 미측정(기획상 테스트 도메인 30개로 측정 예정, [09-risk-ethics](docs/planning/09-risk-ethics.md))
-- 다음 단계: AI 결과 설명(3단계), 정기 점검 · 메일 알림(4단계) — [docs/PLAN.md](docs/PLAN.md)
+- 매주 자동 점검의 알림 메일은 많아야 한 번 보낸다. 보내는 중에 서버가 죽으면 그 메일은 가지 않는다. `MAIL_ENABLED`가 꺼져 있으면 점검만 하고 알리지 않는데, 화면은 이를 알려 주지 않는다([ADR 0011](docs/adr/0011-weekly-scan-and-alert-mail.md))
+- 개인정보처리방침 문서가 없다. 배포 전에 만들고 이메일 이용 목적에 자동 점검 알림을 넣어야 한다
+- 다음 단계: AI 결과 설명(3단계), [docs/PLAN.md](docs/PLAN.md)
 
 보안 정책 · 취약점 보고: [SECURITY.md](SECURITY.md) · 라이선스: [MIT](LICENSE)

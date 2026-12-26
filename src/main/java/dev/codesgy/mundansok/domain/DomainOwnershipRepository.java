@@ -13,6 +13,8 @@ public interface DomainOwnershipRepository extends JpaRepository<DomainOwnership
 
     List<DomainOwnership> findByMemberIdOrderByCreatedAtAsc(Long memberId);
 
+    List<DomainOwnership> findByDomainIdAndWeeklyScanTrue(Long domainId);
+
     @Modifying
     @Query("DELETE FROM DomainOwnership o WHERE o.memberId = :memberId")
     int deleteByMemberId(@Param("memberId") Long memberId);

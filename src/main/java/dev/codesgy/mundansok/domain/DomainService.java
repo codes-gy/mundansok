@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Optional;
 import dev.codesgy.mundansok.member.MemberWithdrawn;
 import org.springframework.context.event.EventListener;
+import org.springframework.data.domain.Limit;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -95,8 +96,13 @@ public class DomainService {
 
     /** 소유 인증이 아직 유효한지. 인증한 지 verification-ttl이 지나면 다시 확인해야 한다 */
     public boolean isVerified(DomainOwnership ownership) {
+        return wasVerifiedAt(ownership, clock.instant());
+    }
+
+    /** 그 시각에 소유 인증이 유효했는지 */
+    public boolean wasVerifiedAt(DomainOwnership ownership, Instant at) {
         Instant verifiedAt = ownership.getVerifiedAt();
-        return verifiedAt != null && clock.instant().isBefore(verifiedAt.plus(properties.verificationTtl()));
+        return verifiedAt != null && at.isBefore(verifiedAt.plus(properties.verificationTtl()));
     }
 
     /**
@@ -134,6 +140,73 @@ public class DomainService {
     public Domain getForUpdate(Long id) {
         return domains.findByIdForUpdate(id)
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DOMAIN_NOT_FOUND", "등록되지 않은 도메인입니다"));
+    }
+
+    /**
+     * 이 회원의 매주 자동 점검과 메일 알림을 켜거나 끈다 (ADR 0011). 켜려면 소유 인증이 유효해야 하고, 끄는 것은 언제나 된다.
+     * 예약이 없던 도메인이면 곧 첫 점검을 한다. 이미 있으면 그대로 두어, 껐다 켜서 점검을 앞당길 수 없다
+     */
+    @Transactional
+    public DomainOwnership setWeeklyScan(Long domainId, Long memberId, boolean enabled) {
+        DomainOwnership ownership = ownership(domainId, memberId);
+        if (enabled) {
+            requireVerified(ownership);
+            domains.startAutoScan(domainId, clock.instant());
+            ownership = ownership(domainId, memberId); // 위 UPDATE가 영속성 컨텍스트를 비웠다
+        }
+        ownership.setWeeklyScan(enabled);
+        return ownership;
+    }
+
+    /** 자동 점검할 때가 된 도메인, 오래 기다린 것부터 */
+    @Transactional(readOnly = true)
+    public List<Long> dueForAutoScan(int limit) {
+        return domains.findDueForAutoScan(clock.instant(), Limit.of(limit));
+    }
+
+    /**
+     * 때가 된 도메인의 자동 점검을 이 서버가 맡는다. 행을 잠그고 다시 확인하므로 여러 서버가 불러도 한 곳만 참을 받는다.
+     * 다음 시각을 leaseUntil로 미뤄 두어, 맡은 서버가 죽으면 그때 다른 서버가 다시 맡는다. 켠 회원이 없으면 예약을 지운다
+     */
+    @Transactional
+    public boolean claimAutoScan(Long domainId, Instant leaseUntil) {
+        Domain domain = getForUpdate(domainId);
+        Instant next = domain.getNextAutoScanAt();
+        if (next == null || next.isAfter(clock.instant())) return false;
+        boolean wanted = !weeklyScanOwners(domainId).isEmpty();
+        domain.scheduleAutoScan(wanted ? leaseUntil : null);
+        return wanted;
+    }
+
+    @Transactional
+    public void scheduleAutoScan(Long domainId, Instant at) {
+        getForUpdate(domainId).scheduleAutoScan(at);
+    }
+
+    /** 이 도메인의 자동 점검을 켠 회원들 */
+    @Transactional(readOnly = true)
+    public List<DomainOwnership> weeklyScanOwners(Long domainId) {
+        return ownerships.findByDomainIdAndWeeklyScanTrue(domainId);
+    }
+
+    /**
+     * 자동 점검을 켠 회원들의 소유 인증을 확인한다(유효 기간이 지났으면 TXT를 다시 본다). 유효한 회원이 하나라도 있으면 참.
+     * 아무도 확인되지 않았는데 DNS 장애 때문이면 502를 던진다. 소유가 사라진 것과 구분해 곧 다시 해 보게 한다
+     */
+    @Transactional
+    public boolean renewWeeklyScanOwners(Long domainId) {
+        boolean verified = false;
+        ApiException dnsFailure = null;
+        for (DomainOwnership ownership : weeklyScanOwners(domainId)) {
+            try {
+                requireVerified(ownership);
+                verified = true;
+            } catch (ApiException e) {
+                if (e.status() == HttpStatus.BAD_GATEWAY) dnsFailure = e;
+            }
+        }
+        if (!verified && dnsFailure != null) throw dnsFailure;
+        return verified;
     }
 
     private static String newToken() {

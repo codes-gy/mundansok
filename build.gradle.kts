@@ -43,4 +43,6 @@ dependencies {
 
 tasks.withType<Test> {
 	useJUnitPlatform()
+	// 자동 점검 스케줄러가 테스트 데이터에 끼어들지 않게 끈다. 필요한 테스트는 한 바퀴씩 직접 돌린다
+	systemProperty("mundansok.schedule.enabled", "false")
 }

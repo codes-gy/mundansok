@@ -16,6 +16,10 @@ export type DomainResponse = {
   verification: VerificationRecord | null;
   /** 내 도메인 목록에서만 채워진다 */
   lastScan: LastScan | null;
+  /** 매주 자동 점검과 메일 알림을 켰는지 (docs/adr/0011-weekly-scan-and-alert-mail.md) */
+  weeklyScan: boolean;
+  /** 켰을 때만. 지난 시각이면 곧 점검한다 */
+  nextAutoScanAt: string | null;
 };
 
 /** emailVerified가 false면 도메인 기능을 쓸 수 없다 (docs/adr/0007-account-mail-and-email-verification.md) */
@@ -49,6 +53,8 @@ export type HistoryItem = {
   score: number | null;
   createdAt: string;
   finishedAt: string | null;
+  /** 매주 자동 점검이면 true */
+  scheduled: boolean;
 };
 
 export type HistoryResponse = { domainId: number; name: string; scans: HistoryItem[] };
@@ -182,6 +188,19 @@ export { safeNext } from "./nav";
 /** 내가 등록한 도메인과 최근 점검 */
 export function listDomains() {
   return request<DomainResponse[]>("/api/domains", { cache: "no-store" });
+}
+
+/** 매주 자동 점검과 메일 알림을 켜거나 끈다. 켜려면 소유 인증이 유효해야 한다 */
+export function setWeeklyScan(domainId: number, enabled: boolean) {
+  return request<DomainResponse>(`/api/domains/${domainId}/weekly-scan`, {
+    method: "PUT",
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+/** 알림 메일의 수신 거부 링크로 끈다. 로그인하지 않아도 된다. 꺼진 도메인 이름을 돌려준다 */
+export function unsubscribeScanAlert(token: string) {
+  return request<{ domain: string }>("/api/scan-alerts/unsubscribe", { method: "POST", body: JSON.stringify({ token }) });
 }
 
 /** 도메인의 점검 이력, 최근 것부터 100건까지. 소유 인증한 회원만 */

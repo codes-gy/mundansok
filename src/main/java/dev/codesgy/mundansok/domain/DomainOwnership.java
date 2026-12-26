@@ -36,6 +36,10 @@ public class DomainOwnership {
     @Column(nullable = false)
     private Instant createdAt;
 
+    /** 매주 자동 점검과 메일 알림을 켰는지 (ADR 0011). 회원이 직접 켠 경우에만 참 */
+    @Column(nullable = false)
+    private boolean weeklyScan;
+
     protected DomainOwnership() {}
 
     public DomainOwnership(Domain domain, Long memberId, String verificationToken, Instant createdAt) {
@@ -64,6 +68,14 @@ public class DomainOwnership {
 
     public Long getMemberId() {
         return memberId;
+    }
+
+    void setWeeklyScan(boolean weeklyScan) {
+        this.weeklyScan = weeklyScan;
+    }
+
+    public boolean isWeeklyScan() {
+        return weeklyScan;
     }
 
     public Instant getVerifiedAt() {

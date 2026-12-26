@@ -2,7 +2,11 @@ package dev.codesgy.mundansok.member;
 
 import dev.codesgy.mundansok.config.AccountMailProperties;
 import java.time.Duration;
+import java.util.Arrays;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Component;
@@ -57,6 +61,38 @@ public class SmtpAccountMailer implements AccountMailer {
 
                 직접 요청하지 않았다면 이 메일은 무시해도 돼요. 계정은 바뀌지 않았어요.
                 """.formatted(loginLink, resetLink));
+    }
+
+    @Override
+    public void sendScanAlert(String email, ScanAlertMail mail) {
+        StringBuilder news = new StringBuilder();
+        if (!mail.newHighTitles().isEmpty()) {
+            news.append("새로 찾은 높음 항목:\n");
+            mail.newHighTitles().forEach(title -> news.append("- ").append(title).append('\n'));
+        }
+        if (mail.certificate() != null) news.append("인증서: ").append(mail.certificate()).append('\n');
+        send(email, "[문단속] " + mail.domain() + " 자동 점검에서 확인할 것이 있어요", """
+                %s 자동 점검에서 확인할 것을 찾았어요.
+
+                %s
+                자세한 내용과 고치는 방법(로그인 필요):
+                %s
+
+                이 메일은 매주 자동 점검을 켠 도메인에만 보내요.
+                더 받지 않으려면 아래 링크에서 끌 수 있어요(로그인하지 않아도 돼요).
+                %s
+                """.formatted(mail.domain(), news, mail.resultLink(), mail.unsubscribeLink()));
+    }
+
+    /**
+     * 메일 서버에 연결하거나 로그인하지 못해 확실히 나가지 않은 실패인지. 이때만 다시 보내도 두 통이 되지 않는다.
+     * JavaMailSenderImpl은 연결에 실패하면 그 예외를 cause와 메일별 실패 양쪽에 담는다.
+     * cause가 있는지만 보면 안 된다. 다 보낸 뒤 연결을 닫다가 실패해도 cause를 담아 던진다
+     */
+    public static boolean neverDelivered(MailException e) {
+        if (e instanceof MailAuthenticationException) return true;
+        return e instanceof MailSendException failure && failure.getCause() != null
+                && Arrays.asList(failure.getMessageExceptions()).contains(failure.getCause());
     }
 
     private void send(String to, String subject, String text) {

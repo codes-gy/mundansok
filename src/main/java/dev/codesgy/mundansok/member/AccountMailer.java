@@ -14,4 +14,10 @@ public interface AccountMailer {
 
     /** 이미 가입한 이메일로 다시 가입하려 할 때. 가입 여부를 응답으로 알려 주지 않는 대신 주인에게 메일로 알린다 */
     void sendAlreadyRegistered(String email, String loginLink, String resetLink);
+
+    /**
+     * 매주 자동 점검 알림 (ADR 0011). 다른 메일과 달리 MailOutbox를 거치지 않고 schedule.ScanAlertService가 발송 기록을 남기며 부른다.
+     * 보내지 못하면 org.springframework.mail.MailException
+     */
+    void sendScanAlert(String email, ScanAlertMail mail);
 }

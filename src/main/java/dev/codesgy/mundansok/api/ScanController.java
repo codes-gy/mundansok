@@ -49,7 +49,8 @@ public class ScanController {
         return toResponse(requested.scan(), List.of(), requested.accessToken());
     }
 
-    public record HistoryItem(Long id, ScanStatus status, Integer score, Instant createdAt, Instant finishedAt) {}
+    public record HistoryItem(Long id, ScanStatus status, Integer score, Instant createdAt, Instant finishedAt,
+            boolean scheduled) {}
 
     public record HistoryResponse(Long domainId, String name, List<HistoryItem> scans) {}
 
@@ -58,7 +59,8 @@ public class ScanController {
     public HistoryResponse history(@AuthenticationPrincipal MemberPrincipal member, @PathVariable Long domainId) {
         ScanService.History history = scans.history(domainId, member.id());
         List<HistoryItem> items = history.scans().stream()
-                .map(scan -> new HistoryItem(scan.getId(), scan.getStatus(), scan.getScore(), scan.getCreatedAt(), scan.getFinishedAt()))
+                .map(scan -> new HistoryItem(scan.getId(), scan.getStatus(), scan.getScore(), scan.getCreatedAt(), scan.getFinishedAt(),
+                        scan.isScheduled()))
                 .toList();
         return new HistoryResponse(history.domain().getId(), history.domain().getName(), items);
     }

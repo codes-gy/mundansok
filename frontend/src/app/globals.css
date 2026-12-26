@@ -1142,3 +1142,36 @@ code,
     padding: 12px 14px;
   }
 }
+
+.history__auto {
+  padding: 1px 8px;
+}
+
+.history td:nth-child(2) {
+  white-space: nowrap;
+}
+
+/* 매주 자동 점검 켜고 끄기 */
+.weekly {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.weekly__label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.weekly__label input {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--accent);
+}
